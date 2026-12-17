@@ -5,6 +5,58 @@ Per-version record of what shipped. The public, reader-facing changelog is the
 mirror these entries; `docs/releases.md` carries the release process and the staged prose for
 the next version. Entries before v0.12.0 live only on the Releases page.
 
+## 0.36.0
+
+### `resume-after-limit` 1.1.0: sessions session-board drives are left to it, and a resumed session keeps its permission mode
+
+**What.** Two changes to how a tick acts on a due session, and one to `manage-workspace`:
+
+- **Sessions session-board drives are left to it: the tick asks the board first.** Before it reads
+  which sessions are live, the tick asks session-board on this machine
+  (`GET http://127.0.0.1:4318/api/resumes/owner?session=<id>`, two seconds at most). When the board
+  answers that it owns the session, the record becomes `superseded` (`board-owns`), a `left-to-board`
+  event is logged, nothing is resumed, and the notification says "Left a session in <folder> to
+  session-board." Any other outcome (refused, timed out, an error status, not JSON, no owner) changes
+  nothing. `config.json` gains `board: { ask: true, url: "http://127.0.0.1:4318" }`; a url that is not
+  `127.0.0.1`, `::1` or `localhost` is refused and the board is not asked, so a session id never
+  leaves the machine. `status` has a `board:` line saying whether it asks.
+- **A background resume keeps the session's permission mode.** The tick reads the mode the
+  session's last message ran in (the `permissionMode` Claude Code writes on each `user` record a
+  person sent) and passes `--permission-mode <mode>` for `default`, `acceptEdits`, `plan` and
+  `auto`. A session that ran in `bypassPermissions` resumes in Bypass only when `config.json` has
+  `allowBypass: true` (default `false`); otherwise it resumes in the CLI's default mode and the
+  `resumed` event carries `bypass: "not-carried"`. Any other mode, or none found: no flag, as before.
+- **`manage-workspace` 2.0.3: a Claude Code background session is not an orphan.** A `claude`
+  process whose parent is launchd and whose arguments carry `bg-pty-host` (or `--bg-pty-host`) is a
+  background session's host. The machine check no longer says it "has no parent (its editor or
+  terminal is gone)": `processes` lists it apart as "claude pid N is a background session (Claude
+  Code's background host)", the session-start check leaves it out, and it is never among the agents
+  to stop. The arguments are read only for that flag.
+
+`resume-after-limit`'s `SKILL.md` and its script now say the same version; they said 1.0.1 and 1.0.0.
+
+**Why.** A session session-board drove in Bypass hit a usage limit while the board's run slept. With
+no live process, the tick resumed it with `claude --bg --resume`: a background job, without Bypass,
+outside the board, which then let go of it. One owner of resumes fixes the first part; carrying the
+mode fixes the second for sessions no board drives. The machine check called that background job's
+host an orphan, which invites stopping a live session.
+
+**Impact.** A tick makes one local request per due session while the board is asked; a board that
+is not running costs a refused connection. A session no board drives resumes as before, now in its
+own mode. Bypass is never carried unless you set `allowBypass: true` yourself.
+
+**Update.** Update both skills. `resume-after-limit`'s scheduler runs `resume.mjs` from where the
+skill is installed, so the next tick uses the update and reads the new config keys with their
+defaults; nothing is reinstalled. `manage-workspace`'s hooks run copies of its scripts, so run its
+setup script again from the updated `manage-workspace` folder:
+
+```bash
+npx skills update resume-after-limit manage-workspace --global --yes
+node scripts/setup-enforcement.mjs --yes      # from the updated manage-workspace folder
+```
+
+An install pinned to a tag stays on it under update; install it again from `#v0.36.0`.
+
 ## 0.35.2
 
 ### `manage-workspace` 2.0.2: Codex trust as Codex reports it, and the two known limits of the helper guard closed

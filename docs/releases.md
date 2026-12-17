@@ -110,8 +110,9 @@ person as one self-contained block; it does not do the work, and an answer wante
 the quota returns, and leaves alone a session dormant longer than its window. A tick that a
 scheduler runs, armed by the user's own run of its installer, reads the limit and its reset time
 from the session's transcript and spends no tokens; it resumes a live session through its inbox
-socket and an exited one with `claude --bg --resume`. It does not report progress
-(`report-progress`) or supervise child agents (`agent-lifecycle`).
+socket and an exited one with `claude --bg --resume`, in the permission mode it last ran in. It
+leaves the sessions session-board drives to the board, which it asks first. It does not report
+progress (`report-progress`) or supervise child agents (`agent-lifecycle`).
 
 `coding-teacher` teaches how a project's technologies and architecture work to someone from another
 field, in plain language: it asks for or infers the learner's background, draws each comparison from
