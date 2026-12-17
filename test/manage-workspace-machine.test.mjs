@@ -96,6 +96,44 @@ test('the process scan finds helpers, parentless agents and sessions served twic
   assert.deepEqual(machine.stoppable(partial).map((h) => h.pid), []);
 });
 
+// A background session's pty host runs under launchd by design: it is a live session, not an agent
+// whose editor or terminal is gone, and it is never among the agents to stop.
+test('a Claude Code background host under launchd is a live background session, never a parentless agent', async () => {
+  const ps = [
+    psLine(1, 0, '06-00:00:00', 10, '/sbin/launchd'),
+    psLine(210, 1, '02:00:00', 300000, '/usr/local/bin/claude --bg-pty-host --resume abc'),
+    psLine(211, 1, '01:00:00', 200000, '/opt/claude/claude bg-pty-host'),
+    psLine(212, 1, '30:00', 100000, '/usr/local/bin/claude --output-format stream-json --prompt=bg-pty-hosting'),
+    psLine(213, 1, '30:00', 100000, '/usr/local/bin/codex --bg-pty-host'),
+    psLine(214, 210, '02:00:00', 50000, 'node /x/mcp-server.js'),
+  ].join('\n');
+  const sessions = [{ pid: 210, sessionId: 'night-run', name: 'night work', cwd: '/work/main' }];
+  const scan = machine.scanProcesses({ ps, envs: {}, sessions, exists: () => true });
+  assert.deepEqual(scan.agents.map((a) => a.pid), [212, 213], 'only a word of its own marks the host, and only for Claude Code');
+  assert.deepEqual(scan.backgrounds.map((b) => [b.pid, b.session]), [[210, 'night-run'], [211, null]]);
+  assert.equal(scan.backgrounds[0].processes, 2);
+  const said = machine.describeAgent(scan.backgrounds[0]);
+  assert.match(said, /^claude pid 210 is a background session \(Claude Code's background host\), session night-run "night work"/);
+  assert.doesNotMatch(said, /has no parent/);
+  assert.match(machine.describeAgent(scan.backgrounds[1]), /^claude pid 211 is a background session \(Claude Code's background host\)/);
+  assert.match(machine.describeAgent(scan.agents[0]), /^claude pid 212 has no parent/);
+
+  const root = await tempDir('mw-bg-');
+  const fixture = path.join(root, 'f.json');
+  writeFileSync(fixture, JSON.stringify({ memory: healthy, ps, env: {}, sessions }));
+  const env = { ...process.env, HOME: path.join(root, 'home'), MWS_STATE_DIR: path.join(root, 'state'), MWS_CONFIG_DIR: path.join(root, 'config'), MWS_MACHINE_FIXTURE: fixture };
+  delete env.CLAUDE_CONFIG_DIR; delete env.MWS_CLEANUP_MODE;
+  const context = JSON.parse(spawnSync(process.execPath, [leftovers, 'session-start'], { input: JSON.stringify({ session_id: 'new' }), encoding: 'utf8', env }).stdout).hookSpecificOutput.additionalContext;
+  assert.match(context, /pid 212 has no parent/);
+  assert.doesNotMatch(context, /pid 21[01]\b/, 'a live background session is not a leftover to report at session start');
+  const listed = spawnSync(process.execPath, [leftovers, 'processes'], { encoding: 'utf8', env }).stdout;
+  assert.match(listed, /claude pid 210 is a background session \(Claude Code's background host\), session night-run/);
+  assert.doesNotMatch(listed, /pid 21[01] has no parent/);
+  const json = JSON.parse(spawnSync(process.execPath, [leftovers, 'processes', '--json'], { encoding: 'utf8', env }).stdout);
+  assert.deepEqual(json.agents.map((a) => a.pid), [212, 213]);
+  assert.deepEqual(json.backgrounds.map((b) => b.pid), [210, 211]);
+});
+
 test('a helper is matched by its exact command shape, with spaces in paths, and never through a wrapper', () => {
   const ps = [
     psLine(1, 0, '1-00:00:00', 1, 'launchd'),
