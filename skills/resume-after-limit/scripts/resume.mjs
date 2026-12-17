@@ -21,16 +21,17 @@
 import path from 'node:path';
 import process from 'node:process';
 
+import { askBoard, boardSetting } from './board.mjs';
 import { accountKey, covered, evaluate, foldDetection, isFinal, pickDue, stamp } from './decide.mjs';
-import { notify, postToInbox, inboxLines, readPeerToken, resumeInBackground } from './deliver.mjs';
-import { currentAccount, findLimited, liveSessions, sessionProgress } from './detect.mjs';
+import { notify, permissionFlags, postToInbox, inboxLines, readPeerToken, resumeInBackground } from './deliver.mjs';
+import { currentAccount, findLimited, liveSessions, permissionModeOf, sessionProgress } from './detect.mjs';
 import { probeUsage, windowOpen } from './quota.mjs';
 import {
   FINAL_RETENTION_MS, MODES, SESSION_ID, acquireLock, isEntrypoint, deleteRecord, loadConfig, loadRecords, loadSessions,
   logEvent, paths, readEvents, readJson, saveConfig, saveRecord, saveSessions, writeJson,
 } from './state.mjs';
 
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 /** How long a tick may spend resuming sessions before it leaves the rest for the next tick. */
@@ -45,6 +46,8 @@ const realDeps = {
   sessionProgress,
   currentAccount,
   liveSessions,
+  permissionModeOf,
+  askBoard: (sessionId, { url } = {}) => askBoard(sessionId, { url }),
   probeUsage: (configDir) => probeUsage(configDir, { version: VERSION }),
   postToInbox,
   readPeerToken,
@@ -62,6 +65,20 @@ function clock(ms) {
   const sameDay = new Date().toDateString() === date.toDateString();
   const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   return sameDay ? time : `${date.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${time}`;
+}
+
+/** Where a session worked, as a notification names it. */
+function where(record) {
+  return record.cwd ? path.basename(record.cwd) : short(record.sessionId);
+}
+
+/** What session-board said about a session; a board that throws is a board that did not answer. */
+async function boardAnswer(deps, sessionId, url) {
+  try {
+    return await deps.askBoard(sessionId, { url });
+  } catch {
+    return null;
+  }
 }
 
 function ago(ms, now) {
@@ -88,7 +105,8 @@ export async function tick({ p = paths(), deps = realDeps, force = false } = {})
   }
   const lock = await acquireLock(p, now);
   if (!lock) return { skipped: 'locked' };
-  const summary = { startedAt: now, detected: 0, due: 0, delivered: 0, observed: 0, confirmed: 0, failed: 0, expired: 0, superseded: 0, bounced: 0 };
+  const summary = { startedAt: now, detected: 0, due: 0, delivered: 0, observed: 0, confirmed: 0, failed: 0, expired: 0, superseded: 0, bounced: 0, leftToBoard: 0 };
+  const board = boardSetting(config);
   try {
     const sessions = await loadSessions(p);
     const accounts = await readJson(p.accounts, { probes: {}, holds: {} });
@@ -200,6 +218,16 @@ export async function tick({ p = paths(), deps = realDeps, force = false } = {})
         records.set(record.sessionId, stamp(record, 'parked', now, 'no-longer-covered'));
         continue;
       }
+      // One owner of resumes: a session session-board drives is left to it, and it continues the
+      // session itself, in its own mode. Anything but its own "board" is no answer.
+      if (board.ask && (await boardAnswer(deps, record.sessionId, board.url))?.owner === 'board') {
+        records.set(record.sessionId, stamp(record, 'superseded', now, 'board-owns'));
+        summary.superseded += 1;
+        summary.leftToBoard += 1;
+        await logEvent({ event: 'left-to-board', session: record.sessionId }, p, now);
+        if (config.notify) await deps.notify('resume-after-limit', `Left a session in ${where(record)} to session-board.`);
+        continue;
+      }
       // Read just before acting: a session may have started or finished since the tick began.
       const session = (await deps.liveSessions(record.configDir)).find((s) => s.sessionId === record.sessionId);
       const channel = !session ? 'background' : session.status === 'idle' ? 'inbox' : session.status === 'busy' ? 'busy' : 'unknown';
@@ -220,6 +248,8 @@ export async function tick({ p = paths(), deps = realDeps, force = false } = {})
       const delivering = stamp({ ...record, channel, attempts: (record.attempts ?? 0) + 1 }, 'delivering', now);
       await saveRecord(delivering, p);
       let result;
+      let mode = null;
+      let bypass = null;
       if (channel === 'inbox') {
         if (!session.socketPath) result = { ok: false, reason: 'no-inbox' };
         else result = await deps.postToInbox(session.socketPath, inboxLines(config.prompt, await deps.readPeerToken(session.keyPath)));
@@ -228,17 +258,20 @@ export async function tick({ p = paths(), deps = realDeps, force = false } = {})
       } else if (!record.cwd) {
         result = { ok: false, reason: 'cwd-unknown' };
       } else {
-        result = await deps.resumeInBackground({ claudePath: config.paths.claude, sessionId: record.sessionId, prompt: config.prompt, cwd: record.cwd, configDir: record.configDir });
+        // In the permission mode the session last ran in; Bypass only when the config allows it.
+        mode = await deps.permissionModeOf(record.transcriptPath);
+        const carried = permissionFlags(mode, { allowBypass: config.allowBypass });
+        bypass = carried.bypass;
+        result = await deps.resumeInBackground({ claudePath: config.paths.claude, sessionId: record.sessionId, prompt: config.prompt, cwd: record.cwd, configDir: record.configDir, flags: carried.flags });
       }
       const next = result.ok
         ? stamp({ ...delivering, deliveredAt: now }, 'delivered', now)
         : stamp(delivering, 'failed', now, result.reason);
       records.set(record.sessionId, next);
       summary[result.ok ? 'delivered' : 'failed'] += 1;
-      await logEvent({ event: result.ok ? 'resumed' : 'resume-failed', session: record.sessionId, channel, reason: result.reason ?? null, cwd: record.cwd }, p, now);
+      await logEvent({ event: result.ok ? 'resumed' : 'resume-failed', session: record.sessionId, channel, reason: result.reason ?? null, cwd: record.cwd, ...(mode ? { mode } : {}), ...(bypass ? { bypass } : {}) }, p, now);
       if (config.notify) {
-        const where = record.cwd ? path.basename(record.cwd) : short(record.sessionId);
-        await deps.notify('resume-after-limit', result.ok ? `Resumed a session in ${where} (${channel}).` : `Could not resume a session in ${where}: ${result.reason}.`);
+        await deps.notify('resume-after-limit', result.ok ? `Resumed a session in ${where(record)} (${channel}).` : `Could not resume a session in ${where(record)}: ${result.reason}.`);
       }
       if (config.staggerSeconds > 0 && deps.sleep) await deps.sleep(config.staggerSeconds * 1000);
     }
@@ -276,6 +309,8 @@ export async function statusData({ p = paths(), env = process.env, now = Date.no
     maxDormancyHours: config.maxDormancyHours,
     lateGraceMinutes: config.lateGraceMinutes,
     probe: config.probe,
+    board: boardSetting(config),
+    allowBypass: config.allowBypass === true,
     scheduler: config.paths.scheduler ?? null,
     configDirs: config.configDirs,
     lastTick: last,
@@ -293,6 +328,8 @@ export function renderStatus(data) {
   lines.push(`  mode:        ${mode}${data.mode !== 'off' && data.observe ? ' — observe only: logs what it would do, resumes nothing' : ''}`);
   lines.push(`  checks:      every ${data.intervalMinutes} min · resume only within ${data.maxDormancyHours} h of the limit · at most ${data.lateGraceMinutes} min late`);
   lines.push(`  usage probe: ${data.probe.enabled ? `on, at most every ${data.probe.everyMinutes} min per account` : 'off'}`);
+  const board = data.board ?? { ask: false, url: '', refused: false };
+  lines.push(`  board:       ${board.ask ? `asks session-board first (${board.url}); sessions it drives are left to it` : board.refused ? `does not ask session-board: ${board.url} is not on this machine` : 'does not ask session-board'}`);
   lines.push(`  scheduler:   ${data.scheduler ? `installed (${data.scheduler})` : 'not installed — run install-scheduler.mjs --install yourself to arm it'}`);
   const t = data.lastTick;
   lines.push(`  last tick:   ${t.startedAt ? `${ago(t.startedAt, data.now)} (${t.outcome ?? 'running'})` : 'never'}${t.outcome === 'error' ? ` — ${t.error}` : ''}`);

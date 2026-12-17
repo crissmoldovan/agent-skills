@@ -6,8 +6,10 @@
  *                     its own inbound rules: one that prompts for permissions takes the message,
  *                     one that bypasses them holds it, and a held message in the VS Code extension
  *                     is dropped after `dialogExpiry`.
- *   not live       -> `claude --bg --resume <id> "<prompt>"` in the session's own directory, under
- *                     its own config directory, with no permission flag of any kind.
+ *   not live       -> `claude --bg --resume <id> [--permission-mode <mode>] "<prompt>"` in the
+ *                     session's own directory, under its own config directory, in the permission
+ *                     mode its transcript last names (`permissionFlags`). Bypass is carried only
+ *                     when the config's `allowBypass` is true; no mode read, no flag.
  *
  * A live session that is busy is never posted to: something already resumed it.
  */
@@ -68,10 +70,28 @@ export function resumeEnv(configDir, env = process.env, home = homedir()) {
   return next;
 }
 
-/** `claude --bg --resume <id> <prompt>`. Resolves `{ ok, reason, output }`; never throws. */
-export function resumeInBackground({ claudePath, sessionId, prompt, cwd, configDir }, { run = execFile } = {}) {
+/** The modes a background resume carries as they are. Bypass needs `allowBypass`; any other, no flag. */
+export const CARRIED_MODES = Object.freeze(['default', 'acceptEdits', 'plan', 'auto']);
+
+/**
+ * The flags that resume a session in its own permission mode, and what became of Bypass:
+ * `bypass` is 'carried', 'not-carried' (it ran in Bypass and `allowBypass` is not true, so it resumes
+ * in its CLI's default mode), or null when the session was not in Bypass.
+ */
+export function permissionFlags(mode, { allowBypass = false } = {}) {
+  if (CARRIED_MODES.includes(mode)) return { flags: ['--permission-mode', mode], bypass: null };
+  if (mode === 'bypassPermissions') {
+    return allowBypass === true
+      ? { flags: ['--permission-mode', 'bypassPermissions', '--allow-dangerously-skip-permissions'], bypass: 'carried' }
+      : { flags: [], bypass: 'not-carried' };
+  }
+  return { flags: [], bypass: null };
+}
+
+/** `claude --bg --resume <id> [flags] <prompt>`. Resolves `{ ok, reason, output }`; never throws. */
+export function resumeInBackground({ claudePath, sessionId, prompt, cwd, configDir, flags = [] }, { run = execFile } = {}) {
   return new Promise((resolve) => {
-    run(claudePath, ['--bg', '--resume', sessionId, prompt], { cwd, env: resumeEnv(configDir), timeout: RESUME_TIMEOUT_MS }, (error, stdout = '', stderr = '') => {
+    run(claudePath, ['--bg', '--resume', sessionId, ...flags, prompt], { cwd, env: resumeEnv(configDir), timeout: RESUME_TIMEOUT_MS }, (error, stdout = '', stderr = '') => {
       const output = `${stdout}${stderr}`.slice(0, 500);
       if (error) return resolve({ ok: false, reason: error.killed ? 'timeout' : `exit-${error.code ?? 'error'}`, output });
       // `--bg --resume` starts a copy when the session is already running, and says so.

@@ -6,7 +6,7 @@ compatibility: "Claude Code CLI sessions (terminal, VS Code extension, backgroun
 metadata:
   group: workflow
   lifecycle: release
-  version: "1.0.1"
+  version: "1.1.0"
   author: crissmoldovan
 allowed-tools: Read Bash
 ---
@@ -36,8 +36,10 @@ Not for:
 
 - Resuming after days. A weekly limit that resets days later is outside the window and stays
   stopped, unless the account changed and quota is there now.
-- Answering permission prompts or changing a session's permissions. A resumed session runs under
-  its own settings; a session that bypasses permissions holds the message (Pitfalls).
+- Answering permission prompts or changing a session's permissions. A session resumed in the
+  background keeps the permission mode it last ran in, Bypass only when `allowBypass` is on; a live
+  session that bypasses permissions holds the message (Pitfalls).
+- Sessions session-board drives. It continues them itself, in their own mode (below).
 - Telling a person what a long run is doing (`report-progress`), showing what child agents are doing
   (`agent-lifecycle`), or handing work to another session (`handoff-prompt`).
 - Codex, Windows, Claude Code on the web or in Conductor's cloud, and API-key billing, which has no
@@ -116,8 +118,17 @@ A session is resumed only when all of these hold ([how it decides](references/ho
   (or one interval plus five, if longer) late — so a laptop that slept through a reset does not wake hours later and resume stale work;
 - nothing newer happened in the session, and it has not used its two attempts.
 
+Sessions session-board drives are left to it: the tick asks the board first. Before it resumes a
+session, it asks session-board on this machine whether the board owns that session's resumes; if
+so, the record becomes `superseded` (`board-owns`) and nothing is sent. A board that is not running,
+or does not answer within two seconds, changes nothing. The url must be on this machine
+(`board.url` in `config.json`, default `http://127.0.0.1:4318`); `board.ask: false` turns it off.
+
 A live idle session gets the prompt on its inbox socket; a live busy one is left alone; an exited
-one is resumed with `claude --bg --resume <id> "<prompt>"` in its own directory. At most three per
+one is resumed with `claude --bg --resume <id> "<prompt>"` in its own directory, with
+`--permission-mode` set to the mode its transcript last names. A session that ran in Bypass resumes
+in Bypass only when `allowBypass` is `true` in `config.json` (default `false`); otherwise it resumes
+in the CLI's default mode and the `resumed` event says `bypass: "not-carried"`. At most three per
 account per tick, oldest limit first. A session that hits the limit again is re-parked once, and the
 other sessions on that account wait for the new reset.
 
@@ -153,6 +164,7 @@ resume-after-limit
   mode:        on, every session — observe only: logs what it would do, resumes nothing
   checks:      every 10 min · resume only within 5 h of the limit · at most 30 min late
   usage probe: off
+  board:       asks session-board first (http://127.0.0.1:4318); sessions it drives are left to it
   scheduler:   installed (launchd)
   last tick:   3 min ago (ok)
   this session 1a2b3c4d: covered
@@ -172,7 +184,7 @@ resume-after-limit
 - **A session that bypasses permissions.** Claude Code holds an inbox message from outside the
   session when the receiving session bypasses permission prompts, and the VS Code extension drops a
   held message after five minutes. The tick reports it delivered; the session never sees it. Such a
-  session is resumed only once it has exited.
+  session is resumed only once it has exited, and then without Bypass unless `allowBypass` is on.
 - **Treating `error: "rate_limit"` as a usage limit.** Temporary server throttling carries the same
   error. Only a rejected `quotaLimits` (or the older epoch format) counts.
 - **Trusting the reset clock time in the message text.** "resets 2pm" is local time with no date.

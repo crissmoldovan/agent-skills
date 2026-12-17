@@ -42,6 +42,10 @@ export function defaultConfig() {
     staggerSeconds: 20,
     maxAttempts: 2,
     notify: true,
+    // Session-board continues the sessions it drives itself; the tick asks it first (board.mjs).
+    board: { ask: true, url: 'http://127.0.0.1:4318' },
+    // A session that ran in Bypass is resumed in Bypass only when this is true.
+    allowBypass: false,
     configDirs: [],
     prompt: DEFAULT_PROMPT,
     paths: {},
@@ -90,7 +94,8 @@ export async function writeJson(file, value) {
 export async function loadConfig(p = paths()) {
   const stored = await readJson(p.config, {});
   const base = defaultConfig();
-  const config = { ...base, ...stored, probe: { ...base.probe, ...(stored.probe ?? {}) }, paths: { ...(stored.paths ?? {}) } };
+  const object = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
+  const config = { ...base, ...stored, probe: { ...base.probe, ...object(stored.probe) }, board: { ...base.board, ...object(stored.board) }, paths: { ...object(stored.paths) } };
   if (!MODES.includes(config.mode)) config.mode = 'off';
   if (!Array.isArray(config.configDirs) || config.configDirs.length === 0) config.configDirs = [defaultConfigDir()];
   return config;
