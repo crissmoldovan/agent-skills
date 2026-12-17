@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "kind": "signals",
+  "useWhen": "a test suite too slow or too heavy for the developer's machine has to run on Blacksmith's GitHub Actions runners, or a run there failed, is slow or costs too much",
+  "anyOf": [
+    {
+      "repo": {
+        "grep": "blacksmith-[0-9]+vcpu|useblacksmith/",
+        "globs": [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+      }
+    }
+  ]
+}

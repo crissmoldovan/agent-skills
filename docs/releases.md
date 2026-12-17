@@ -8,7 +8,7 @@ This public catalog ships `model-routing`, `agent-lifecycle`, `blocks`,
 `describe-changes`, `release-notes`, `investigate-codebase`, `blast-area`,
 `visualise-blast-area`, `decision-journal`, `delphi-ground`, `delphi-imagine`, `land-complex-change`,
 `resolve-problem-report`, `new-ux-discovery`, `workspace-governance`, `report-progress`,
-`work-in-external-repo`, `layer-repository-docs`, `isolated-change-validation`, `manage-workspace`, `onboard-project`, `request-answers`, `handoff-prompt`, `mine-session-transcripts`, `resume-after-limit`, `coding-teacher`, `rotate-shared-secret`, `codex-review-loop`, `preregistered-model-study`, `track-in-linear`, `analyse-ticket`, `implement-ticket`, `promote-release`, and `publish-to-linear`, plus the canonical lifecycle runtime package under
+`work-in-external-repo`, `layer-repository-docs`, `isolated-change-validation`, `manage-workspace`, `onboard-project`, `request-answers`, `handoff-prompt`, `mine-session-transcripts`, `resume-after-limit`, `coding-teacher`, `rotate-shared-secret`, `codex-review-loop`, `preregistered-model-study`, `track-in-linear`, `analyse-ticket`, `implement-ticket`, `promote-release`, `publish-to-linear`, and `run-ci-on-blacksmith`, plus the canonical lifecycle runtime package under
 `packages/agent-lifecycle`, the journal runtime package under `packages/agent-journal`,
 and the separately installable workspace-governance CLI package under
 `packages/workspace-governance`.
@@ -197,6 +197,14 @@ question that names production and the release; every command comes from the pro
 guidance, team skills for Linear's agent, and documents, each in the form its reader needs and
 carrying the rule's own words; and the one page a team keeps in Linear itself, its Standing rules,
 added to in place the day a rule is given.
+
+`run-ci-on-blacksmith` runs a test suite that is too slow or too heavy for the developer's machine
+on Blacksmith's GitHub Actions runners, split into shards, with no fallback to GitHub's runners. It
+checks first that the repository sits under an organization, the only kind Blacksmith serves, and
+leaves any transfer to the owner; makes a suite born on macOS pass on Linux; reads each shard's
+artifact as soon as that job ends; sorts the failures into environment, macOS-only, flaky and real;
+and then tunes speed and cost from the docs' own numbers, dated. Every hosted, billed or sign-in
+step is the owner's to approve. Fixing a real failure stays `resolve-problem-report`'s.
 
 ## Unreleased
 

@@ -5,6 +5,50 @@ Per-version record of what shipped. The public, reader-facing changelog is the
 mirror these entries; `docs/releases.md` carries the release process and the staged prose for
 the next version. Entries before v0.12.0 live only on the Releases page.
 
+## 0.37.0
+
+### A test suite too slow for the laptop runs in shards on Blacksmith
+
+**What.** A new skill, `run-ci-on-blacksmith`, takes a repository whose full suite is too slow or
+too heavy for the developer's machine and runs it on Blacksmith's GitHub Actions runners, split into
+shards. It checks first that the repository is under a GitHub organization, since Blacksmith serves
+no personal accounts; a transfer is the owner's decision, never a copy repository, and after one the
+local remotes and any hard-coded `<owner>/<repo>` strings are repointed. The workflow it writes has
+a shard matrix with `fail-fast: false`, a `concurrency` group per ref, `timeout-minutes`, each
+shard's log and results uploaded with `if: always()`, and a runner named through a repository
+variable with a Blacksmith default and no fallback to GitHub's runners. It carries the Linux fixes a
+suite born on macOS needed on a real migration: Chrome's sandbox under AppArmor, guarded so it does
+not fail where the setting does not exist; tools at macOS paths; `fetch-depth: 0` for tests that
+read tags; a skip on other platforms for tests that are truly macOS-only; and a note, not a wider
+timeout, for time-sensitive tests. It reads each shard's artifact as soon as that job ends, since
+GitHub holds a run's logs until every job finishes, and sorts failures into environment, macOS-only,
+flaky and real. It then covers speed and cost from the docs' numbers as of December 2026: sizes and
+per-minute prices for x64 and ARM, the free allowance in 2-vCPU minutes, unlimited concurrency, shard
+balance, runner size with the suite's own concurrency, flex scheduling, caching, checkout caching,
+sticky disks, machine images, job and test selection, test analytics from JUnit XML, the
+optimization cards and spend limits, and the CLI, the MCP server and Testbox for agents.
+
+**Why.** It generalises one migration: a 330-file Node suite with headless Chrome that took more than
+4 hours one batch at a time on a laptop ran in 17–31 minutes a shard on 8 Blacksmith 4-vCPU shards,
+with about 98% passing after three environment fixes. Every name was taken out.
+
+**Impact.** It is instructions; it installs nothing and runs nothing on its own. Every hosted,
+billed or sign-in step, from a transfer to the CLI, the MCP server, Testbox, the optimization cards
+and a spend limit, is left to the owner to approve.
+
+**Compatibility.** **Minor. No migration.** One skill is added; no existing skill, slot, hard line,
+step, package, gate or adapter changes. It does not declare `## Bindings`.
+
+**Who should update.**
+
+- **Anyone whose test suite is too slow for their machine, or who runs CI on Blacksmith:** install it.
+
+  ```bash
+  npx skills add crissmoldovan/agent-skills --skill run-ci-on-blacksmith
+  ```
+
+- **Everyone else:** nothing changes.
+
 ## 0.36.0
 
 ### `resume-after-limit` 1.1.0: sessions session-board drives are left to it, and a resumed session keeps its permission mode

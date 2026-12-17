@@ -1,14 +1,15 @@
 <h1 align="center">Agent skills pack</h1>
 
 <p align="center">
-  Forty-one public, portable Agent Skills for agent operations, reviews, releases
+  Forty-two public, portable Agent Skills for agent operations, reviews, releases
   and the notes that carry them, codebase context, secure setup, change delivery,
   repository governance, progress reporting, work in other repositories,
   evidence-backed investigation of what a change would touch, sessions that
   resume on their own after a usage limit, plain-language lessons in how a
   project works, secrets rotated without downtime, independent review loops that end on a
   reviewed head, model comparisons whose verdicts can be trusted, and work tracked,
-  analysed, built, released and documented in Linear.
+  analysed, built, released and documented in Linear, and test suites run in shards on
+  Blacksmith.
 </p>
 
 A public package by **Criss Moldovan**. Every skill is independently discoverable
@@ -22,7 +23,7 @@ repository. It is generated from the skills, so it says what the pack says.
 
 ## What is in the pack
 
-Forty-one skills. Each one below carries its own install command and a couple of
+Forty-two skills. Each one below carries its own install command and a couple of
 example asks — invoke a skill by naming it, or let your agent pick it up from the
 description.
 
@@ -744,6 +745,22 @@ Ask it:
 
 More: [Skill](skills/publish-to-linear/SKILL.md)
 
+### `run-ci-on-blacksmith`
+
+Run a repository's test suite on Blacksmith's GitHub Actions runners when it is too slow or too heavy for the developer's machine: split it into shards, one runner each, with no fallback to GitHub's runners; make a suite born on macOS pass on Linux; read each shard's results as soon as it ends and sort the failures into environment, macOS-only, flaky and real; then make it faster and cheaper there. Blacksmith serves GitHub organizations only, and every hosted, billed or sign-in step is the owner's to approve. Symptoms: the suite takes hours locally or must run one batch at a time, run the tests on CI, use Blacksmith, the CI on Blacksmith failed, jobs queue forever, why is CI slow, make CI cheaper, let the agent run the tests on CI hardware. Not for fixing a real failure the run finds, which is resolve-problem-report's, or placing a token, which is secure-credential-setup's.
+
+```bash
+npx skills add crissmoldovan/agent-skills --skill run-ci-on-blacksmith
+```
+
+Ask it:
+
+- *"Use run-ci-on-blacksmith: our test suite takes four hours on my laptop. Move it to Blacksmith in shards, push the trial to a new branch, and tell me what failed, sorted by kind."*
+- *"The CI on Blacksmith failed on six shards with Chrome errors. Read each shard's artifact and tell me which failures are the environment, which are macOS-only, and which are real."*
+- *"Why is our CI slow, and how do we make it cheaper? Tell me what you would change, and what you would ask me to switch on, with its price."*
+
+More: [Skill](skills/run-ci-on-blacksmith/SKILL.md) · [The workflow](skills/run-ci-on-blacksmith/references/workflow.md) · [Results, cost and agents](skills/run-ci-on-blacksmith/references/results-cost-and-agents.md)
+
 ## Install — for humans
 
 Install the complete pack for the current project:
@@ -795,7 +812,7 @@ copy/symlink form unless conversion is explicitly requested.
 ## Install — for agents and LLMs
 
 ```text
-Install or update the forty-one public skills from crissmoldovan/agent-skills.
+Install or update the forty-two public skills from crissmoldovan/agent-skills.
 Inventory project and global scopes in JSON first. Preserve source provenance,
 managed/unmanaged ownership, copy/symlink form, and private namespaced plugin
 skills. Install the requested scope for every supported agent, report unsupported
@@ -867,9 +884,9 @@ in [What is in the pack](#what-is-in-the-pack), with its install command; the fu
 examples, including the ones with flags and edge cases, are in each skill's own
 `Usage Examples` section.
 
-The forty-one, in the order they appear above:
+The forty-two, in the order they appear above:
 
-`model-routing` · `agent-lifecycle` · `blocks` · `request-blocks-review` · `secure-credential-setup` · `derive-codebase-context` · `publish-agent-skill` · `update-agent-skills` · `release-ledger` · `github-webhooks` · `describe-changes` · `release-notes` · `investigate-codebase` · `blast-area` · `visualise-blast-area` · `decision-journal` · `delphi-ground` · `delphi-imagine` · `land-complex-change` · `resolve-problem-report` · `new-ux-discovery` · `workspace-governance` · `layer-repository-docs` · `report-progress` · `isolated-change-validation` · `manage-workspace` · `onboard-project` · `request-answers` · `handoff-prompt` · `work-in-external-repo` · `mine-session-transcripts` · `resume-after-limit` · `coding-teacher` · `rotate-shared-secret` · `codex-review-loop` · `preregistered-model-study` · `track-in-linear` · `analyse-ticket` · `implement-ticket` · `promote-release` · `publish-to-linear`
+`model-routing` · `agent-lifecycle` · `blocks` · `request-blocks-review` · `secure-credential-setup` · `derive-codebase-context` · `publish-agent-skill` · `update-agent-skills` · `release-ledger` · `github-webhooks` · `describe-changes` · `release-notes` · `investigate-codebase` · `blast-area` · `visualise-blast-area` · `decision-journal` · `delphi-ground` · `delphi-imagine` · `land-complex-change` · `resolve-problem-report` · `new-ux-discovery` · `workspace-governance` · `layer-repository-docs` · `report-progress` · `isolated-change-validation` · `manage-workspace` · `onboard-project` · `request-answers` · `handoff-prompt` · `work-in-external-repo` · `mine-session-transcripts` · `resume-after-limit` · `coding-teacher` · `rotate-shared-secret` · `codex-review-loop` · `preregistered-model-study` · `track-in-linear` · `analyse-ticket` · `implement-ticket` · `promote-release` · `publish-to-linear` · `run-ci-on-blacksmith`
 
 A skill can also be picked up without being named: the `description` in its
 frontmatter is written as the triggering condition, which is what an agent reads when
@@ -1201,6 +1218,7 @@ Installing it is the user's standing consent, and `--remove` is how it is withdr
 - [`skills/rotate-shared-secret/references/proving-no-other-caller.md`](skills/rotate-shared-secret/references/proving-no-other-caller.md) — the fixed-window reconciliation that retires an old key, where else senders hide, and what log retention and tooling limits leave unseen.
 - [`skills/codex-review-loop/references/review-record.md`](skills/codex-review-loop/references/review-record.md) — extracting a reviewer's final block, the record each review round leaves, its dispositions, and how a finding's effect is measured.
 - [`skills/preregistered-model-study/references/budget-guard.md`](skills/preregistered-model-study/references/budget-guard.md) — the spend guard a paid model study runs behind: a research key refused if it is production's, a cap enforced by reserving an upper bound on each call's billable cost, a balance floor that latches, one paying process, and per-attempt costing.
+- [`skills/run-ci-on-blacksmith/references/workflow.md`](skills/run-ci-on-blacksmith/references/workflow.md) — a sharded GitHub Actions workflow on Blacksmith with no fallback to GitHub's runners, and the Linux fixes a suite born on macOS needs.
 - [`docs/architecture.md`](docs/architecture.md) — catalogue architecture.
 - [`docs/releases.md`](docs/releases.md) — release process and versioning.
 - [`docs/public-content-policy.md`](docs/public-content-policy.md) — public/private boundary.
