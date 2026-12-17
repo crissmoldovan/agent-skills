@@ -63,6 +63,26 @@ minutes bill the same runner minutes as one job of 160, plus eight setups.
 
 ## Making it faster
 
+### A measured example
+
+One Node suite, about 660 spec files (170 of them drive a headless browser against a server the test
+starts), run three times from the same commit on `blacksmith-4vcpu-ubuntu-2404`:
+
+| Setup | Runner-minutes | Slowest shard |
+|---|---|---|
+| 8 shards, one file at a time | 280 | 91 min (hit the job limit) |
+| 16 shards, one file at a time | 211 (15 shards) | 24 min |
+| **16 shards, three files at a time** (chosen) | **100** (15 shards) | **11 min** |
+
+- Doubling the shards cut the wall time by more than half, and the runner-minutes too: the 91-minute
+  shard held one heavy file that also hung.
+- Three files at a time on 4 vCPUs halved the minutes again, with no new failures. The browser tests
+  did not contend at three; measure before going higher.
+- One shard hung in all three runs, until the job's limit: a test that waits forever on Linux. A
+  per-test limit (`--test-timeout=600000`, 10 minutes) and a job limit of 30 minutes (the slowest
+  shard's 11, with room for a slow setup) make a hang cost minutes, not an hour and a half. Then find the test
+  and sort it with the failures.
+
 - **The slowest shard sets the wall time.** Balance shards by measured time, or raise the shard
   count. Splitting by file count alone leaves one shard with the heavy files.
 - **A bigger runner helps only if the suite uses it.** A 4-vCPU runner at `--test-concurrency=1` is

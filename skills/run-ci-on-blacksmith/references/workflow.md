@@ -85,7 +85,11 @@ What each part is for:
 - **`exit "${PIPESTATUS[0]}"`.** `tee` keeps a log, and this keeps the test runner's exit code
   instead of `tee`'s.
 - **`--test-concurrency=1`.** The safe start for a suite that ran one batch at a time. Raise it only
-  after a measured run (see speed and cost in the other reference).
+  after a measured run (see speed and cost in the other reference). In the measured example there,
+  three files at a time on 4 vCPUs took half the runner-minutes of one at a time.
+- **A per-test limit.** Add `--test-timeout=600000` (10 minutes) once a run has shown how long the
+  slowest test takes. Without it, one test that waits forever holds its shard until the job's
+  limit, and every minute of that is billed.
 
 For another runner, use its own sharding: `npx playwright test --shard=N/M`, `npx jest --shard=N/M`,
 `npx vitest run --shard=N/M`. Each writes JUnit XML with its own reporter option.
