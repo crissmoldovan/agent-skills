@@ -82,6 +82,47 @@ export function classifyEntry(entry) {
   return { kind: 'none' };
 }
 
+/**
+ * The permission mode the last message a person sent ran in, or null. Claude Code writes it as the
+ * `user` record's own `permissionMode` (references/evidence.md). That field only: never one inside a
+ * tool's result or a text, and never a subagent's (`isSidechain`).
+ */
+export function lastPermissionMode(text) {
+  const lines = text.split('\n');
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index];
+    if (!line.includes('"permissionMode"')) continue;
+    let entry;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (entry?.type !== 'user' || entry.isSidechain === true) continue;
+    if (typeof entry.permissionMode === 'string' && entry.permissionMode) return entry.permissionMode.slice(0, 40);
+  }
+  return null;
+}
+
+/**
+ * A session's last permission mode, read from its transcript's end. The person's last message can
+ * sit behind many tool results, so the read grows, as `inspectTranscript`'s does, up to the most
+ * ever read. Null when none is found or the transcript cannot be read; never throws.
+ */
+export async function permissionModeOf(transcriptPath) {
+  let bytes = TAIL_BYTES;
+  try {
+    for (;;) {
+      const { text, complete } = await readTail(transcriptPath, bytes);
+      const mode = lastPermissionMode(text);
+      if (mode || complete || bytes >= TAIL_MAX_BYTES) return mode;
+      bytes = Math.min(bytes * 4, TAIL_MAX_BYTES);
+    }
+  } catch {
+    return null;
+  }
+}
+
 /** Read a transcript's end and say where the session stands. Grows the read until an entry is found. */
 export async function inspectTranscript(file) {
   let bytes = TAIL_BYTES;

@@ -84,6 +84,23 @@ continues that session in the background under the same ID, or starts a copy and
 session is already running". **NOT OBSERVED:** the exact output text, which `deliver.mjs` reads
 only for the word "copy".
 
+## The permission mode a session ran in — OBSERVED
+
+Claude Code writes the mode on each `user` record a person sent, as the record's own
+`permissionMode` (`"permissionMode":"acceptEdits"` beside `type`, `uuid`, `cwd` and `version`),
+**Claude Code 2.1.330 to 2.1.347**, read by session-board's transcript reader. The values are the
+`--permission-mode` choices the CLI lists when given a wrong one: `acceptEdits`, `auto`,
+`bypassPermissions`, `default`, `dontAsk`, `plan` (2.1.334). A tool's result and a subagent's
+record are not read for it. **NOT OBSERVED:** `claude --bg --resume <id> --permission-mode <mode>`
+starting the resumed session in that mode, and whether `--allow-dangerously-skip-permissions` is
+needed beside `--permission-mode bypassPermissions` on every version; the tick passes both.
+
+## Session-board's owner route — DOCUMENTED by session-board
+
+`GET http://127.0.0.1:4318/api/resumes/owner?session=<id>` answers `{ "owner": "board", "mode": … }`
+for a session the board drives and `{ "owner": null }` otherwise; read-only, no auth, and the board
+may not be running. **NOT OBSERVED** here: the tick treats every other outcome as no answer.
+
 ## Claude Code's own wait — DOCUMENTED
 
 `autoContinueAtUsageLimit`, from 2.1.234, on by default for interactive sessions signed in with a

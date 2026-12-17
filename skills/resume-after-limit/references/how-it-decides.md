@@ -24,7 +24,7 @@ reason string that `status` and `events.jsonl` show when it applies.
 5. **Probe** (only when on): once per period per config directory with a record waiting, sooner
    (every five minutes at most) when the account changed or a limit is newer than the last probe.
 6. **Decide** each parked record, and check each record already due again (below).
-7. **Act** on due records, oldest limit first, at most `batchPerAccount` per account per tick, for at
+7. **Act** on due records, oldest limit first, asking session-board about each first (below), at most `batchPerAccount` per account per tick, for at
    most four minutes; whatever is left stays due for the next tick.
 8. **Store** every record; delete finished ones after a week; write `tick.json`.
 
@@ -60,14 +60,33 @@ earliest of:
 
 ## Acting on a due record
 
+Sessions session-board drives are left to it: the tick asks the board first. Session-board
+continues the sessions it drives after a limit itself, in their own mode, so there is one owner of
+each resume. Before reading which sessions are live, the tick asks
+`GET <board.url>/api/resumes/owner?session=<id>` (two seconds at most). An answer of
+`{ "owner": "board" }` makes the record `superseded` (`board-owns`), logs a `left-to-board` event,
+resumes nothing, and, when `notify` is on, says "Left a session in <folder> to session-board."
+Anything else — refused, timed out, an error status, not JSON, `{ "owner": null }` — is no answer,
+and the tick goes on as below. `board.url` must be on this machine (`127.0.0.1`, `::1` or
+`localhost`); any other url is refused and the board is not asked, so a session id never leaves the
+machine. `board.ask: false` turns the question off; `status` says which.
+
 | The session | Channel | Effect |
 |---|---|---|
 | not covered any more | — | back to parked (`no-longer-covered`) |
+| session-board drives it | — | `superseded` (`board-owns`), left to the board |
 | live and busy | — | `superseded` (`already-busy`) |
 | live, neither idle nor busy | — | left due for the next tick |
 | live and idle | inbox | the prompt on its socket, authenticated with its `peerToken` |
-| not live | background | `claude --bg --resume <id> "<prompt>"` in its recorded directory and config directory |
+| not live | background | `claude --bg --resume <id> [--permission-mode <mode>] "<prompt>"` in its recorded directory and config directory |
 | observe mode | — | `observed` (`would-resume-via-<channel>`), nothing sent |
+
+A background resume keeps the session's permission mode: the `permissionMode` of the last `user`
+record a person sent, read from the transcript's end (growing to 1 MiB to find it; never a
+subagent's). `default`, `acceptEdits`, `plan` and `auto` are passed as `--permission-mode <mode>`.
+`bypassPermissions` is passed, with `--allow-dangerously-skip-permissions`, only when the config's
+`allowBypass` is `true`; it is `false` by default, and then the session resumes in its CLI's default
+mode and the `resumed` event carries `bypass: "not-carried"`. Any other mode, or none found: no flag.
 
 The record is saved as `delivering` before anything is sent, then `delivered` or `failed`. A
 notification follows each resume and each failure when `notify` is on.
@@ -78,7 +97,7 @@ notification follows each resume and each failure when `notify` is on.
 
 | File | Holds |
 |---|---|
-| `config.json` | mode, interval, window, late grace, observe, probe, batch, stagger, attempts, notify, config directories, prompt, recorded paths |
+| `config.json` | mode, interval, window, late grace, observe, probe, batch, stagger, attempts, notify, board (`ask`, `url`), `allowBypass`, config directories, prompt, recorded paths |
 | `sessions.json` | watched and excluded session ids |
 | `parked/<session>.json` | one record per limited session, with its last 20 state changes |
 | `accounts.json` | the last probe per config directory and account, and holds from bounces |

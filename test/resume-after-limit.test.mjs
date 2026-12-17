@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, utimes, writeFile } from 'node:fs/promises';
+import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
 
 import { availableAt, covered, effectiveGraceMs, evaluate, foldDetection, pickDue } from '../skills/resume-after-limit/scripts/decide.mjs';
-import { inboxLines, postToInbox, readPeerToken, resumeEnv, resumeInBackground } from '../skills/resume-after-limit/scripts/deliver.mjs';
-import { accountFile, classifyEntry, currentAccount, findLimited, lastMainEntry, liveSessions, sessionProgress } from '../skills/resume-after-limit/scripts/detect.mjs';
+import { askBoard, boardSetting, loopbackUrl } from '../skills/resume-after-limit/scripts/board.mjs';
+import { inboxLines, permissionFlags, postToInbox, readPeerToken, resumeEnv, resumeInBackground } from '../skills/resume-after-limit/scripts/deliver.mjs';
+import { accountFile, classifyEntry, currentAccount, findLimited, lastMainEntry, lastPermissionMode, liveSessions, permissionModeOf, sessionProgress } from '../skills/resume-after-limit/scripts/detect.mjs';
 import { LABEL, MARKER, cronLine, editCrontab, install, launchdPlist, systemdQuote, systemdUnits } from '../skills/resume-after-limit/scripts/install-scheduler.mjs';
 import { keychainService, probeUsage, windowOpen } from '../skills/resume-after-limit/scripts/quota.mjs';
 import { main, renderStatus, statusData, tick } from '../skills/resume-after-limit/scripts/resume.mjs';
@@ -224,19 +226,21 @@ test('due records go oldest first, a limited number per account per tick', () =>
 // ---------------------------------------------------------------------------------------------
 // The tick, end to end, with the outside world replaced
 
-async function harness({ config = {}, live = [], account = 'a', transcripts } = {}) {
+async function harness({ config = {}, live = [], account = 'a', transcripts, board = { owner: null } } = {}) {
   const home = await tempDir('ral-state-');
   const p = paths(home);
   const configDir = await configDirWith(transcripts ?? [[SID, jsonl(userEntry('work', T0 - HOUR), limitEntry())]]);
   await saveConfig({ ...defaultConfig(), mode: 'all', observe: false, staggerSeconds: 0, configDirs: [configDir], paths: { scheduler: 'launchd', claude: '/usr/local/bin/claude' }, ...config }, p);
-  const calls = { inbox: [], background: [], notify: [] };
+  const calls = { inbox: [], background: [], notify: [], board: [], live: 0 };
   let clock = T0 + 4 * HOUR + 5 * MIN;
   const deps = {
     now: () => clock,
     findLimited,
     sessionProgress,
     currentAccount: async () => account,
-    liveSessions: async () => live,
+    liveSessions: async () => { calls.live += 1; return live; },
+    permissionModeOf,
+    askBoard: async (sessionId, options) => { calls.board.push({ sessionId, url: options?.url }); return board; },
     probeUsage: async () => ({ ok: false, reason: 'off' }),
     postToInbox: async (socket, payload) => { calls.inbox.push({ socket, payload }); return { ok: true }; },
     readPeerToken: async () => 'f'.repeat(32),
@@ -257,11 +261,11 @@ test('observe mode logs what it would do and resumes nothing', async () => {
   assert.match(await readFile(h.p.events, 'utf8'), /"event":"would-resume"/);
 });
 
-test('an exited session is resumed in the background, in its own directory, with no permission flag', async () => {
+test('an exited session is resumed in the background, in its own directory, with no permission flag when its transcript names no mode', async () => {
   const h = await harness();
   const summary = await tick({ p: h.p, deps: h.deps });
   assert.equal(summary.delivered, 1);
-  assert.deepEqual(h.calls.background, [{ claudePath: '/usr/local/bin/claude', sessionId: SID, prompt: defaultConfig().prompt, cwd: '/srv/example/repo', configDir: h.configDir }]);
+  assert.deepEqual(h.calls.background, [{ claudePath: '/usr/local/bin/claude', sessionId: SID, prompt: defaultConfig().prompt, cwd: '/srv/example/repo', configDir: h.configDir, flags: [] }]);
   const [record] = await loadRecords(h.p);
   assert.equal(record.state, 'delivered');
   assert.equal(record.attempts, 1);
@@ -717,4 +721,177 @@ test('with no readable current account, a config directory is one batch however 
   const summary = await tick({ p: h.p, deps: h.deps, force: true });
   assert.equal(summary.delivered, 3);
   assert.equal((await loadRecords(h.p)).filter((r) => r.state === 'due').length, 1);
+});
+
+// ---------------------------------------------------------------------------------------------
+// One owner of resumes: session-board continues the sessions it drives itself, in their own mode
+
+const events = async (p) => (await readFile(p.events, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+
+test('a session session-board drives is left to it: superseded, logged and never resumed, before any live-session read', async () => {
+  const h = await harness({ board: { owner: 'board', mode: 'bypassPermissions' }, live: [{ sessionId: SID, status: 'idle', socketPath: '/tmp/s.sock' }] });
+  const summary = await tick({ p: h.p, deps: h.deps });
+  assert.deepEqual(h.calls.board, [{ sessionId: SID, url: 'http://127.0.0.1:4318' }]);
+  assert.equal(h.calls.live, 0, 'the board is asked before the live-session read');
+  assert.equal(h.calls.background.length + h.calls.inbox.length, 0);
+  assert.equal(summary.superseded, 1);
+  assert.equal(summary.leftToBoard, 1);
+  const [record] = await loadRecords(h.p);
+  assert.deepEqual([record.state, record.reason], ['superseded', 'board-owns']);
+  const left = (await events(h.p)).filter((e) => e.event === 'left-to-board');
+  assert.deepEqual(left.map(({ event, session }) => ({ event, session })), [{ event: 'left-to-board', session: SID }]);
+  assert.deepEqual(h.calls.notify, ['Left a session in repo to session-board.']);
+  const quiet = await harness({ board: { owner: 'board' }, config: { notify: false } });
+  await tick({ p: quiet.p, deps: quiet.deps });
+  assert.deepEqual(quiet.calls.notify, []);
+});
+
+test('any answer but the board\'s own goes on exactly as today: none, refused, timed out, not JSON, a throw', async () => {
+  for (const answer of [{ owner: null }, { owner: null, reason: 'unreachable' }, { owner: null, reason: 'timeout' }, { owner: 'someone-else' }, null, 'board']) {
+    const h = await harness({ board: answer });
+    const summary = await tick({ p: h.p, deps: h.deps });
+    assert.equal(summary.delivered, 1, JSON.stringify(answer));
+    assert.equal(h.calls.board.length, 1);
+    assert.equal(h.calls.background.length, 1);
+  }
+  const h = await harness();
+  h.deps.askBoard = async () => { throw new Error('boom'); };
+  assert.equal((await tick({ p: h.p, deps: h.deps })).delivered, 1, 'a board that throws is a board that did not answer');
+});
+
+test('the board is not asked when asking is off, or when its url is not on this machine', async () => {
+  const off = await harness({ config: { board: { ask: false } }, board: { owner: 'board' } });
+  assert.equal((await tick({ p: off.p, deps: off.deps })).delivered, 1);
+  assert.equal(off.calls.board.length, 0);
+  for (const url of ['http://10.0.0.5:4318', 'http://board.example.com:4318', 'http://127.0.0.1.example.com:4318', 'file:///tmp/board']) {
+    const away = await harness({ config: { board: { ask: true, url } }, board: { owner: 'board' } });
+    assert.equal((await tick({ p: away.p, deps: away.deps })).delivered, 1, url);
+    assert.equal(away.calls.board.length, 0, `${url} is refused: the session id never leaves the machine`);
+  }
+});
+
+test('the board setting defaults to asking 127.0.0.1:4318, takes only loopback, and status says which', async () => {
+  assert.deepEqual(defaultConfig().board, { ask: true, url: 'http://127.0.0.1:4318' });
+  assert.equal(defaultConfig().allowBypass, false);
+  for (const url of ['http://127.0.0.1:4318', 'http://localhost:4318', 'http://[::1]:4318', 'http://LOCALHOST:9/x']) assert.ok(loopbackUrl(url), url);
+  for (const url of ['http://10.0.0.1:4318', 'http://localhost.example.com', 'http://user:pw@127.0.0.1:4318', 'ftp://127.0.0.1', 'not a url', '', null, undefined]) assert.equal(loopbackUrl(url), null, String(url));
+  assert.deepEqual(boardSetting({ board: { ask: true, url: 'http://10.0.0.1:4318' } }), { ask: false, url: 'http://10.0.0.1:4318', refused: true });
+  assert.deepEqual(boardSetting({ board: { ask: false, url: 'http://127.0.0.1:4318' } }), { ask: false, url: 'http://127.0.0.1:4318', refused: false });
+
+  const home = await tempDir('ral-board-');
+  const p = paths(home);
+  await saveConfig({ ...defaultConfig(), board: { url: 'http://localhost:4400' } }, p);
+  const merged = await loadConfig(p);
+  assert.deepEqual(merged.board, { ask: true, url: 'http://localhost:4400' }, 'a stored board key gains the defaults it lacks');
+  const status = renderStatus(await statusData({ p, env: {}, now: T0 }));
+  assert.match(status, /board: +asks session-board first \(http:\/\/localhost:4400\)/);
+  await saveConfig({ ...defaultConfig(), board: { ask: true, url: 'http://10.0.0.1:4318' } }, p);
+  assert.match(renderStatus(await statusData({ p, env: {}, now: T0 })), /board: +does not ask session-board: http:\/\/10\.0\.0\.1:4318 is not on this machine/);
+  await saveConfig({ ...defaultConfig(), board: { ask: false } }, p);
+  assert.match(renderStatus(await statusData({ p, env: {}, now: T0 })), /board: +does not ask session-board/);
+});
+
+test('the real board question goes to the owner route with a two-second limit, and only "board" counts', async (t) => {
+  let reply = (req, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ owner: 'board', mode: 'plan' })); };
+  const seen = [];
+  const server = http.createServer((req, res) => { seen.push(req.url); reply(req, res); });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => { server.closeAllConnections?.(); server.close(resolve); }));
+  const url = `http://127.0.0.1:${server.address().port}`;
+
+  assert.deepEqual(await askBoard(SID, { url }), { owner: 'board', mode: 'plan' });
+  assert.deepEqual(seen, [`/api/resumes/owner?session=${SID}`]);
+  reply = (req, res) => res.end(JSON.stringify({ owner: null }));
+  assert.equal((await askBoard(SID, { url })).owner, null);
+  reply = (req, res) => res.end('<html>not json</html>');
+  assert.equal((await askBoard(SID, { url })).owner, null);
+  reply = (req, res) => { res.statusCode = 500; res.end(JSON.stringify({ owner: 'board' })); };
+  assert.equal((await askBoard(SID, { url })).owner, null, 'an error status is no answer, whatever its body says');
+  reply = () => {}; // never answers
+  const started = Date.now();
+  assert.deepEqual(await askBoard(SID, { url, timeoutMs: 150 }), { owner: null, reason: 'timeout' });
+  assert.ok(Date.now() - started < 2000);
+
+  const closed = http.createServer();
+  await new Promise((resolve) => closed.listen(0, '127.0.0.1', resolve));
+  const gone = `http://127.0.0.1:${closed.address().port}`;
+  await new Promise((resolve) => closed.close(resolve));
+  assert.equal((await askBoard(SID, { url: gone })).owner, null, 'a board that is not running is no answer');
+
+  let fetched = 0;
+  const spy = async () => { fetched += 1; return new Response('{"owner":"board"}'); };
+  assert.equal((await askBoard(SID, { url: 'http://10.0.0.1:4318', fetchImpl: spy })).owner, null);
+  assert.equal((await askBoard('not-a-session', { url, fetchImpl: spy })).owner, null);
+  assert.equal(fetched, 0, 'a url off this machine, or a malformed id, is never sent');
+});
+
+test('the permission mode is the last one a person\'s message ran in, never a subagent\'s or one inside a text', async () => {
+  const text = jsonl(
+    userEntry('one', T0 - 3 * HOUR, { permissionMode: 'default' }),
+    userEntry('two', T0 - 2 * HOUR, { permissionMode: 'acceptEdits' }),
+    userEntry('sub', T0 - HOUR, { permissionMode: 'plan', isSidechain: true }),
+    { type: 'assistant', uuid: 'a', permissionMode: 'auto', message: { content: [{ type: 'text', text: '"permissionMode":"bypassPermissions"' }] } },
+    userEntry('result', T0 - 30 * MIN),
+    limitEntry(),
+  );
+  assert.equal(lastPermissionMode(text), 'acceptEdits');
+  assert.equal(lastPermissionMode(jsonl(userEntry('x', T0), limitEntry())), null);
+  const dir = await configDirWith([[SID, text]]);
+  const file = path.join(dir, 'projects', '-srv-example-repo', `${SID}.jsonl`);
+  assert.equal(await permissionModeOf(file), 'acceptEdits');
+  // The person's last message can sit far back behind tool results: the read grows to find it.
+  const filler = Array.from({ length: 400 }, (_, n) => userEntry('x'.repeat(400), T0 - 20 * MIN + n)).map((e) => JSON.stringify(e)).join('\n');
+  await writeFile(file, `${jsonl(userEntry('far', T0 - HOUR, { permissionMode: 'plan' }))}${filler}\n${JSON.stringify(limitEntry())}\n`);
+  assert.equal(await permissionModeOf(file), 'plan');
+  assert.equal(await permissionModeOf(path.join(dir, 'gone.jsonl')), null);
+});
+
+test('the flags carry default, acceptEdits, plan and auto; Bypass only when allowed; anything else none', () => {
+  for (const mode of ['default', 'acceptEdits', 'plan', 'auto']) assert.deepEqual(permissionFlags(mode), { flags: ['--permission-mode', mode], bypass: null });
+  assert.deepEqual(permissionFlags('bypassPermissions'), { flags: [], bypass: 'not-carried' });
+  assert.deepEqual(permissionFlags('bypassPermissions', { allowBypass: 'yes' }), { flags: [], bypass: 'not-carried' }, 'only a real true allows it');
+  assert.deepEqual(permissionFlags('bypassPermissions', { allowBypass: true }), { flags: ['--permission-mode', 'bypassPermissions', '--allow-dangerously-skip-permissions'], bypass: 'carried' });
+  for (const mode of ['dontAsk', 'weird', '', null, undefined, 42]) assert.deepEqual(permissionFlags(mode), { flags: [], bypass: null }, String(mode));
+});
+
+test('a background resume keeps the session\'s permission mode, and says when Bypass was not carried', async () => {
+  const withMode = (mode) => [[SID, jsonl(userEntry('work', T0 - HOUR, { permissionMode: mode }), limitEntry())]];
+  const plan = await harness({ transcripts: withMode('plan') });
+  await tick({ p: plan.p, deps: plan.deps });
+  assert.deepEqual(plan.calls.background[0].flags, ['--permission-mode', 'plan']);
+
+  const bypass = await harness({ transcripts: withMode('bypassPermissions') });
+  await tick({ p: bypass.p, deps: bypass.deps });
+  assert.deepEqual(bypass.calls.background[0].flags, [], 'the default is to resume without Bypass');
+  const [resumed] = (await events(bypass.p)).filter((e) => e.event === 'resumed');
+  assert.equal(resumed.bypass, 'not-carried');
+  assert.equal(resumed.mode, 'bypassPermissions');
+
+  const allowed = await harness({ transcripts: withMode('bypassPermissions'), config: { allowBypass: true } });
+  await tick({ p: allowed.p, deps: allowed.deps });
+  assert.deepEqual(allowed.calls.background[0].flags, ['--permission-mode', 'bypassPermissions', '--allow-dangerously-skip-permissions']);
+
+  const odd = await harness({ transcripts: withMode('dontAsk') });
+  await tick({ p: odd.p, deps: odd.deps });
+  assert.deepEqual(odd.calls.background[0].flags, []);
+  const [plain] = (await events(odd.p)).filter((e) => e.event === 'resumed');
+  assert.equal(plain.bypass, undefined);
+});
+
+test('the flags sit between the session id and the prompt', async () => {
+  let seen;
+  const run = (file, args, options, callback) => { seen = args; callback(null, 'Started in background: abc\n', ''); };
+  await resumeInBackground({ claudePath: '/bin/claude', sessionId: SID, prompt: 'go', cwd: '/srv/example/repo', configDir: '/c', flags: ['--permission-mode', 'plan'] }, { run });
+  assert.deepEqual(seen, ['--bg', '--resume', SID, '--permission-mode', 'plan', 'go']);
+});
+
+test('the skill says sessions session-board drives are left to it, and versions agree', async () => {
+  const root = new URL('../', import.meta.url);
+  const skill = await readFile(new URL('skills/resume-after-limit/SKILL.md', root), 'utf8');
+  const decides = await readFile(new URL('skills/resume-after-limit/references/how-it-decides.md', root), 'utf8');
+  for (const text of [skill, decides]) assert.match(text, /Sessions session-board drives are left to it: the tick asks the board first\./);
+  assert.match(decides, /`board-owns`/);
+  const { VERSION } = await import('../skills/resume-after-limit/scripts/resume.mjs');
+  assert.equal(skill.match(/^ {2}version: "(.+)"$/m)[1], VERSION);
+  assert.equal(VERSION, '1.1.0');
 });
