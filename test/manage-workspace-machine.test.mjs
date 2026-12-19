@@ -134,6 +134,47 @@ test('a Claude Code background host under launchd is a live background session, 
   assert.deepEqual(json.backgrounds.map((b) => b.pid), [210, 211]);
 });
 
+// Claude Code's own daemon runs under launchd by design: it is not an agent whose editor or terminal is
+// gone, and it is never among the agents to stop. Only the two words after the binary mark it.
+test('Claude Code\'s daemon under launchd is listed apart, never a parentless agent', async () => {
+  const ps = [
+    psLine(1, 0, '06-00:00:00', 10, '/sbin/launchd'),
+    psLine(2535, 1, '19:00:00', 600000, '/opt/cc/bin/claude daemon run --first-version=2.1.352 --json-path /opt/cc/state/daemon.json --log-file /opt/cc/state/daemon.log'),
+    psLine(2536, 2535, '19:00:00', 50000, 'node /x/mcp-server.js'),
+    psLine(220, 1, '01:00:00', 100000, '/usr/local/bin/claude'),
+    psLine(221, 1, '30:00', 100000, '/usr/local/bin/claude -p please daemon run the build'),
+    psLine(222, 1, '30:00', 100000, '/usr/local/bin/claude --resume abc daemon run'),
+    psLine(223, 1, '30:00', 100000, '/usr/local/bin/codex daemon run'),
+    psLine(224, 1, '30:00', 100000, '/usr/local/bin/claude daemon'),
+  ].join('\n');
+  const scan = machine.scanProcesses({ ps, envs: {}, sessions: [], exists: () => true });
+  assert.deepEqual(scan.agents.map((a) => a.pid), [220, 221, 222, 223, 224], 'only "daemon run" right after the binary marks the daemon, and only for Claude Code');
+  assert.deepEqual(scan.daemons.map((d) => [d.pid, d.kind, d.processes]), [[2535, 'daemon', 2]]);
+  assert.deepEqual(scan.backgrounds, []);
+  assert.ok(!machine.stoppable(scan).some((h) => h.pid === 2535));
+  const said = machine.describeAgent(scan.daemons[0]);
+  assert.match(said, /^claude pid 2535 is Claude Code's daemon \(it runs under launchd\)/);
+  assert.doesNotMatch(said, /has no parent/);
+  assert.doesNotMatch(said, /opt\/cc|daemon\.json/, 'the rest of its arguments are never said');
+  assert.match(machine.describeAgent(scan.agents[0]), /^claude pid 220 has no parent/);
+
+  const root = await tempDir('mw-daemon-');
+  const fixture = path.join(root, 'f.json');
+  writeFileSync(fixture, JSON.stringify({ memory: healthy, ps, env: {}, sessions: [] }));
+  const env = { ...process.env, HOME: path.join(root, 'home'), MWS_STATE_DIR: path.join(root, 'state'), MWS_CONFIG_DIR: path.join(root, 'config'), MWS_MACHINE_FIXTURE: fixture };
+  delete env.CLAUDE_CONFIG_DIR; delete env.MWS_CLEANUP_MODE;
+  const context = JSON.parse(spawnSync(process.execPath, [leftovers, 'session-start'], { input: JSON.stringify({ session_id: 'new' }), encoding: 'utf8', env }).stdout).hookSpecificOutput.additionalContext;
+  assert.match(context, /pid 220 has no parent/);
+  assert.doesNotMatch(context, /pid 2535\b/, 'Claude Code\'s daemon is not a leftover to report at session start');
+  const listed = spawnSync(process.execPath, [leftovers, 'processes'], { encoding: 'utf8', env }).stdout;
+  assert.match(listed, /claude pid 2535 is Claude Code's daemon \(it runs under launchd\)/);
+  assert.doesNotMatch(listed, /pid 2535 has no parent/);
+  const json = JSON.parse(spawnSync(process.execPath, [leftovers, 'processes', '--json'], { encoding: 'utf8', env }).stdout);
+  assert.deepEqual(json.agents.map((a) => a.pid), [220, 221, 222, 223, 224]);
+  assert.deepEqual(json.daemons.map((d) => d.pid), [2535]);
+  assert.deepEqual(json.backgrounds, []);
+});
+
 test('a helper is matched by its exact command shape, with spaces in paths, and never through a wrapper', () => {
   const ps = [
     psLine(1, 0, '1-00:00:00', 1, 'launchd'),

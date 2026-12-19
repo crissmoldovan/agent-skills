@@ -209,9 +209,13 @@ function agentOf(p) {
 // only for that flag, as a word of its own: nothing else in them is looked at.
 const BG_PTY_HOST = /^(?:--)?bg-pty-host$/;
 const isBackgroundHost = (agent, p) => agent === 'claude' && p.args.split(/\s+/).slice(1).some((w) => BG_PTY_HOST.test(w));
+// Claude Code's own daemon (`claude daemon run ...`) also runs under launchd by design. Only the two words
+// after the binary are read; the rest of its arguments hold paths and are never looked at.
+const isDaemon = (agent, p) => { if (agent !== 'claude') return false; const [, a, b] = p.args.split(/\s+/, 3); return a === 'daemon' && b === 'run'; };
 
-// Returns { helpers, agents, backgrounds, duplicates, vms }. `agents` are the parentless ones, to report;
-// `backgrounds` are live background sessions, never among the agents to stop. Pure apart from the readers.
+// Returns { helpers, agents, backgrounds, daemons, duplicates, vms }. `agents` are the parentless ones, to
+// report; `backgrounds` are live background sessions and `daemons` Claude Code's daemon, never among the
+// agents to stop. Pure apart from the readers.
 export function scanProcesses({ ps = readPs(), envs = readEnvs, sessions = readSessions(), folder = folderState, exists } = {}) {
   const procs = parsePs(ps);
   const byPid = new Map(procs.map((p) => [p.pid, p]));
@@ -246,20 +250,20 @@ export function scanProcesses({ ps = readPs(), envs = readEnvs, sessions = readS
     };
   });
 
-  const agents = []; const backgrounds = [];
+  const agents = []; const backgrounds = []; const daemons = [];
   for (const p of procs) {
     const agent = agentOf(p); if (!agent) continue;
     const s = current.find((x) => x.pid === p.pid);
     const t = tree(p.pid);
-    const background = isBackgroundHost(agent, p);
-    (background ? backgrounds : agents).push({ kind: background ? 'background' : 'agent', agent, pid: p.pid, ageS: p.ageS, rssKiB: rssOf(t), processes: t.length, session: s?.sessionId || null, name: s?.name || null, cwd: s?.cwd || null });
+    const kind = isDaemon(agent, p) ? 'daemon' : isBackgroundHost(agent, p) ? 'background' : 'agent';
+    ({ daemon: daemons, background: backgrounds, agent: agents })[kind].push({ kind, agent, pid: p.pid, ageS: p.ageS, rssKiB: rssOf(t), processes: t.length, session: s?.sessionId || null, name: s?.name || null, cwd: s?.cwd || null });
   }
 
   const duplicates = [];
   if (live) for (const [session, list] of live) if (list.length > 1) duplicates.push({ kind: 'duplicate', session, name: list[0].name || null, pids: list.map((s) => s.pid).sort((a, b) => a - b) });
 
   const vms = procs.filter((p) => VM_PROCESS.test(p.args)).map((p) => ({ kind: 'vm', pid: p.pid, ageS: p.ageS, rssKiB: p.rssKiB, what: VM_PROCESS.exec(p.args)[1] }));
-  return { helpers, agents, backgrounds, duplicates, vms, sessions: sessions ? current : null };
+  return { helpers, agents, backgrounds, daemons, duplicates, vms, sessions: sessions ? current : null };
 }
 
 // A helper may be asked to stop when its session is known (an unknown owner never is) and its folder is
@@ -416,6 +420,7 @@ export function describeHelper(h) {
   const folder = h.folder ? `folder ${h.folder}${h.folderGone ? ' (deleted)' : ''}` : 'no folder';
   return `${h.label} pid ${h.pid}, ${session}, ${folder}, ${h.tree.length} processes, ${human(h.rssKiB)} resident, ${age(h.ageS)} old`;
 }
-export const describeAgent = (a) => `${a.agent} pid ${a.pid} ${a.kind === 'background' ? 'is a background session (Claude Code\'s background host)' : 'has no parent (its editor or terminal is gone)'}${a.session ? `, session ${a.session}${a.name ? ` "${a.name}"` : ''}` : ''}, ${human(a.rssKiB)} resident with ${a.processes - 1} child processes, ${age(a.ageS)} old`;
+const AGENT_STATE = { background: 'is a background session (Claude Code\'s background host)', daemon: 'is Claude Code\'s daemon (it runs under launchd)' };
+export const describeAgent = (a) => `${a.agent} pid ${a.pid} ${AGENT_STATE[a.kind] || 'has no parent (its editor or terminal is gone)'}${a.session ? `, session ${a.session}${a.name ? ` "${a.name}"` : ''}` : ''}, ${human(a.rssKiB)} resident with ${a.processes - 1} child processes, ${age(a.ageS)} old`;
 export const describeDuplicate = (d) => `session ${d.session}${d.name ? ` "${d.name}"` : ''} is served by ${d.pids.length} processes: pids ${d.pids.join(', ')}`;
 export const describeVm = (v) => `virtual machine process ${v.what} pid ${v.pid}, ${human(v.rssKiB)} resident, ${age(v.ageS)} old`;

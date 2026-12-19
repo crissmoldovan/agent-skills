@@ -6,7 +6,7 @@ compatibility: "The workflow works wherever the agent can inspect local files, d
 metadata:
   group: workflow
   lifecycle: release
-  version: "2.0.3"
+  version: "2.0.4"
   author: crissmoldovan
 allowed-tools: Read Grep Glob Bash
 ---
@@ -120,8 +120,9 @@ installs hooks for Claude Code and for Codex, whichever are present:
 
 - a **session-start** hook that puts the policy above in front of every new session, with a
   machine check: helpers of ended sessions or deleted folders, agent CLIs with no parent (a Claude
-  Code background session's host is live, not one of them), a session served by two processes, and
-  low memory, each named so the agent tells the user;
+  Code background session's host is live, and Claude Code's daemon runs under launchd by design:
+  neither is one of them), a session served by two processes, and low memory, each named so the
+  agent tells the user;
 - an **end-of-turn** hook that checks what this session created and still left, and asks this
   session's own helpers whose folder is gone to shut down;
 - in Claude Code, an **end-of-session** hook that asks every helper this session started to shut

@@ -71,7 +71,12 @@ It reads the process table once (`ps -A -ww -o pid=,ppid=,etime=,rss=,args=`) an
   session's pty host (`bg-pty-host` or `--bg-pty-host` among its arguments, which are read only for
   that flag) runs under launchd by design: it is a live background session, said as "claude pid N is
   a background session (Claude Code's background host)", listed apart by `processes`, left out of the
-  session-start check, and never among the agents to stop.
+  session-start check, and never among the agents to stop. Claude Code's daemon (`daemon run` as the
+  two words right after the binary, which are all of its arguments that are read: the rest hold
+  paths) runs under launchd by design as well: it is said as "claude pid N is Claude Code's daemon (it
+  runs under launchd)", listed apart by `processes` (`daemons` in `--json`), left out of the
+  session-start check, and never among the agents to stop. A `claude` whose later arguments hold
+  those words, inside a prompt say, is not taken for it.
 - **A session served by two processes**: when the editor reopens a session whose old process is still
   running, both work on one session and write one transcript.
 - **Virtual machine processes**: `com.apple.Virtualization.VirtualMachine`, `qemu-system-*`, `vfkit`
