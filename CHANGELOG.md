@@ -5,6 +5,38 @@ Per-version record of what shipped. The public, reader-facing changelog is the
 mirror these entries; `docs/releases.md` carries the release process and the staged prose for
 the next version. Entries before v0.12.0 live only on the Releases page.
 
+## 0.37.1
+
+### `manage-workspace` 2.0.4: Claude Code's daemon is not an orphan
+
+**What.** A `claude` process whose parent is launchd and whose arguments begin, right after the
+binary, with the words `daemon run` is Claude Code's own background daemon. The machine check no
+longer says it "has no parent (its editor or terminal is gone)": `processes` lists it apart as
+"claude pid N is Claude Code's daemon (it runs under launchd)", `processes --json` carries it as
+`daemons`, beside `backgrounds`, the session-start check leaves it out, and it is never among the
+agents to stop. Only those two words of its arguments are read; the rest hold paths. A `claude`
+whose later arguments hold the words `daemon run`, inside a prompt for example, is still an agent
+with no parent.
+
+**Why.** Claude Code runs its daemon under launchd by design, so on a machine where it runs, every
+session start warned that a live, healthy process (1.2 GiB with its 25 children where it was seen)
+had lost its editor or terminal. That invites stopping it. 2.0.3 fixed the same for a background
+session's host.
+
+**Impact.** One line fewer in the session-start check where the daemon runs, and a new `daemons`
+field in `processes --json`. Nothing else changes.
+
+**Update.** Update the skill, then run its setup script again from the updated `manage-workspace`
+folder, so the hooks run the new scripts:
+
+```bash
+npx skills update manage-workspace --global --yes
+node scripts/setup-enforcement.mjs --yes      # from the updated manage-workspace folder
+```
+
+An install pinned to a tag stays on it under update; install it again from `#v0.37.1`, as the
+README's prompt does.
+
 ## 0.37.0
 
 ### A test suite too slow for the laptop runs in shards on Blacksmith
