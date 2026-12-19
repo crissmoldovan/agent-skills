@@ -491,7 +491,7 @@ async function processesCommand(argv) {
   const session = typeof f.session === 'string' ? f.session : undefined;
   const scan = scanProcesses();
   const keep = (x) => !session || x.session === session;
-  const report = { helpers: scan.helpers.filter(keep), agents: scan.agents.filter(keep), backgrounds: scan.backgrounds.filter(keep), duplicates: scan.duplicates.filter(keep), vms: session ? [] : scan.vms, memory: memoryVerdict(readMemory()) };
+  const report = { helpers: scan.helpers.filter(keep), agents: scan.agents.filter(keep), backgrounds: scan.backgrounds.filter(keep), daemons: scan.daemons.filter(keep), duplicates: scan.duplicates.filter(keep), vms: session ? [] : scan.vms, memory: memoryVerdict(readMemory()) };
   if (f['stop-helpers']) {
     // A folder that still exists may be another live session's workspace: its broker is left alone.
     const targets = stoppable(scan, { session }).filter((h) => h.folderGone === true || !sharedWithLiveSession(h, scan.sessions, h.session));
@@ -509,6 +509,7 @@ async function processesCommand(argv) {
   process.stdout.write(`${lines.length ? `Processes agents left running${session ? ` for session ${session}` : ''}:\n${lines.join('\n')}` : 'no helper, parentless agent, doubled session or virtual machine process found'}\nMemory: ${describeMemory(report.memory)}${report.memory.ok || report.memory.unknown ? '' : ` - low: ${report.memory.reasons.join('; ')}`}\n`);
   // Live, so not leftovers: said apart, and never stopped from here.
   if (report.backgrounds.length) process.stdout.write(`Live background sessions, not leftovers (never stop them from here):\n${report.backgrounds.map((b) => `- ${describeAgent(b)}`).join('\n')}\n`);
+  if (report.daemons.length) process.stdout.write(`Claude Code's daemon, not a leftover (never stop it from here):\n${report.daemons.map((d) => `- ${describeAgent(d)}`).join('\n')}\n`);
   if (stoppable(scan, { session }).length) process.stdout.write(`Stop the helpers of ended sessions and deleted folders: node "${self()}" processes${session ? ` --session ${session}` : ''} --stop-helpers --yes\n`);
 }
 
