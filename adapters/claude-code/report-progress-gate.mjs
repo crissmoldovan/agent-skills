@@ -718,7 +718,7 @@ export function buildBlockReason(failures, { causes = ['agent-tool'], runningCou
     turnHook
       ? 'It blocks once per turn and then stands down: if the next message still has no report, the turn ends anyway. Do not fight it — write the report.'
       : 'It stands down after this block: the harness marks the rest of this turn\'s stops and the gate does not block on those, so if the next message still has no report, the turn ends anyway. Do not fight it — write the report.',
-    'To remove it: run the pack adapter\'s install-report-progress-gate.mjs with --remove.',
+    'To remove it: run the pack adapter\'s install-report-progress-gate.mjs with --remove, and with --agent codex too when this is Codex.',
   ].join('\n'), MAX_REASON_CHARS);
 }
 
@@ -1154,6 +1154,8 @@ async function main() {
     // The marker is cleared because nothing is coming to resolve it.
     clearMarker(file);
     const codes = decision.failures.map((failure) => failure.code).join(', ');
+    // Codex drops a hook's stderr at exit 0, so there the verdict goes out as a warning for the user. `turn_id` is Codex's own field (../NOTES.md, addendum of 2026-12-27).
+    if (typeof payload.turn_id === 'string') writeStdout(JSON.stringify({ systemMessage: `report-progress gate (observe): would have blocked — ${codes}` }));
     try {
       process.stderr.write(`report-progress gate (observe): would have blocked — ${codes}\n`);
     } catch {

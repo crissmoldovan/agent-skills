@@ -5,6 +5,43 @@ Per-version record of what shipped. The public, reader-facing changelog is the
 mirror these entries; `docs/releases.md` carries the release process and the staged prose for
 the next version. Entries before v0.12.0 live only on the Releases page.
 
+## 0.39.0
+
+### Four hooks install for Codex too
+
+**What.** The `release-notes` gate, the `report-progress` gate, the skill-pack freshness notice
+(`update-agent-skills`) and the session-start check (`onboard-project`) ran in Claude Code only. Their
+installers now take `--agent codex`, which writes the same hook into Codex's `hooks.json`:
+
+- **Release-notes gate:** refuses a release whose version no release-note file names.
+- **Progress-report gate:** holds a turn that started a subagent and ends with no report, once per turn.
+- **Freshness notice** and **onboarding check:** say their line at the start of a session.
+
+Without `--agent codex` the installers write what they wrote before.
+
+**Why.** Someone who works in both programs had these four in one of them. Each was run in real sessions
+of Codex 0.180.0 first, and `adapters/NOTES.md` records what Codex sent and accepted.
+
+**Limits in Codex.** The release gate cannot see a release typed into a shell session that is already
+open. The progress gate does not see work left in the background, because Codex does not list it. The
+freshness hook only notifies. An installer refuses the options that could do nothing there.
+
+**Impact.** Nothing is installed by updating. Codex runs a hook only after you approve it: start `codex`
+in a terminal, or type `/hooks` and press `t`.
+
+**Skills.** `onboard-project` 1.3.0, `update-agent-skills` 1.2.0, `release-notes` 1.1.3 and
+`report-progress` 1.1.3.
+
+**Update.**
+
+```bash
+npx skills update onboard-project update-agent-skills release-notes report-progress --global --yes
+```
+
+The two gates ship with the repository, not with the skills, so run their installers from a checkout of
+it at `v0.39.0`. [What each hook does in Codex](adapters/codex/README.md#four-hooks-that-install-for-codex)
+has the four commands.
+
 ## 0.38.0
 
 ### `onboard-project` 1.2.0: the project's skill list reaches Codex

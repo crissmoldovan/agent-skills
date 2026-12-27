@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Install, or remove, a Claude Code `SessionStart` hook that reports whether an
+ * Install, or remove, a `SessionStart` hook, for Claude Code or for Codex, that reports whether an
  * installed skill pack has drifted from its published source.
  *
  * A user runs this. Nothing runs it for them, and no skill may run it on their
@@ -37,6 +37,10 @@
  * the update happens and nobody is told; and the harness announces the wake as a
  * "Stop hook blocking error", which is why `rewakeMessage` has to say what the
  * text actually is.
+ *
+ * CODEX takes `notify` only. Its hook is the same command in the same shape, and the report reaches the
+ * model the same way (observed on 0.180.0), but Codex has no rewake: an asynchronous update could tell
+ * nobody what it did, and a synchronous one could hold a session's start for minutes.
  */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -64,8 +68,11 @@ export const NOTIFY_TIMEOUT_SECONDS = 15;
  */
 export const AUTO_TIMEOUT_SECONDS = 300;
 
-const USAGE = `Usage: install-freshness-hook.mjs --mode notify|auto [--source <owner>/<repo>] [--settings <path>]
-       install-freshness-hook.mjs --remove [--settings <path>]
+const USAGE = `Usage: install-freshness-hook.mjs --mode notify|auto [--agent claude|codex] [--source <owner>/<repo>] [--settings <path>]
+       install-freshness-hook.mjs --remove [--agent claude|codex] [--settings <path>]
+
+--agent whose hooks to write: claude (the default), in ~/.claude/settings.json, or codex, in
+        hooks.json under CODEX_HOME or ~/.codex. Codex takes notify only.
 
 notify  report drift only; never mutates anything.
 auto    apply the named, global-scoped update when drift is found. Installing
@@ -124,6 +131,11 @@ export function resolveHome(env = process.env) {
 
 export function resolveSettingsPath(env = process.env) {
   return path.join(resolveHome(env), '.claude', 'settings.json');
+}
+
+/** Codex reads hooks.json in its own folder, in the shape Claude Code's settings use for hooks. */
+export function resolveCodexHooksPath(env = process.env) {
+  return path.join(env.CODEX_HOME || path.join(resolveHome(env), '.codex'), 'hooks.json');
 }
 
 export function resolveCheckerPath() {
@@ -260,7 +272,7 @@ async function writeSettings(settingsPath, settings) {
 }
 
 function parseArguments(argv) {
-  const options = { mode: null, source: DEFAULT_SOURCE, settingsPath: null, remove: false, help: false };
+  const options = { agent: 'claude', mode: null, source: DEFAULT_SOURCE, settingsPath: null, remove: false, help: false };
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === '--mode') {
@@ -269,6 +281,10 @@ function parseArguments(argv) {
     } else if (argument === '--source') {
       index += 1;
       options.source = argv[index] ?? '';
+    } else if (argument === '--agent') {
+      index += 1;
+      options.agent = argv[index];
+      if (!['claude', 'codex'].includes(options.agent)) throw new Error('--agent must be claude or codex');
     } else if (argument === '--settings') {
       index += 1;
       options.settingsPath = argv[index] ?? '';
@@ -283,6 +299,7 @@ function parseArguments(argv) {
   }
   options.mode ??= 'notify';
   if (!MODES.includes(options.mode)) throw new Error(`--mode must be one of: ${MODES.join(', ')}`);
+  if (options.agent === 'codex' && options.mode === 'auto') throw new Error('--mode auto is for Claude Code only: Codex has no way to report an update that finishes after the session started. Use --mode notify');
   if (!SOURCE_PATTERN.test(options.source)) throw new Error('--source must be <owner>/<repo>');
   return options;
 }
@@ -301,7 +318,7 @@ export async function main(argv = process.argv.slice(2), context = {}) {
     return 0;
   }
 
-  const settingsPath = options.settingsPath || resolveSettingsPath(env);
+  const settingsPath = options.settingsPath || (options.agent === 'codex' ? resolveCodexHooksPath(env) : resolveSettingsPath(env));
   try {
     const settings = await readSettings(settingsPath);
     if (options.remove) {
@@ -338,6 +355,14 @@ export async function main(argv = process.argv.slice(2), context = {}) {
       stdout.write('This hook only reports. It grants no permission to change anything.\n');
     }
     stdout.write(`\nHook written:\n${JSON.stringify(entry, null, 2)}\n`);
+    if (options.agent === 'codex') {
+      stdout.write([
+        '',
+        'CODEX DOES NOT RUN THIS UNTIL YOU APPROVE IT. Start codex in a terminal: it says "Hooks need',
+        'review". Or type /hooks there and press t.',
+        '',
+      ].join('\n'));
+    }
     return 0;
   } catch (error) {
     stderr.write(`${error.message}\n`);

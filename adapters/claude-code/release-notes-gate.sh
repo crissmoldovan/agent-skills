@@ -272,6 +272,10 @@ refuse() {
   # $1 = reason. In observe mode this is the whole effect: say it on stderr, refuse nothing.
   if [ "$MODE" = "observe" ]; then
     printf 'release-notes gate (observe): would have refused this release. %s\n' "$1" >&2
+    # Codex drops a hook's stderr at exit 0, so there it goes out as a warning for the user. `turn_id` is Codex's own payload field (../NOTES.md, addendum of 2026-12-27).
+    if printf '%s' "$input" | jq -e '.turn_id | type == "string"' >/dev/null 2>&1; then
+      jq -cn --arg r "$1" '{systemMessage:("release-notes gate (observe): would have refused this release. "+$r)}'
+    fi
     exit 0
   fi
   jq -cn --arg r "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'

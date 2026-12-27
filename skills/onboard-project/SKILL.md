@@ -2,11 +2,11 @@
 name: onboard-project
 description: "Choose and wire a repository's skills from evidence instead of hoping a description matches: scan the repository and its own session history against every skill's declared fit, show one change list where each row carries the evidence that justified it and the undo that takes it back, and on one yes write a profile plus a generated .claude/rules/skill-routing.md that every Claude Code session here loads, and a line in AGENTS.md that sends Codex there. A session-start check says one line when a listed skill is neither installed nor adapted here, the repository's evidence or its adapted copies move, or the routing drifts. Symptoms: which skills should this project use, set this repo up for agents, the right skill never loads when I need it, we installed it and nobody uses it, onboard this project, check the prerequisites for this repo, re-check now that we have a database. It never edits CLAUDE.md or a generated context file, and installs nothing: it prints the commands and you run them."
 license: MIT
-compatibility: "Any repository on a machine with Node 22+ and the Skills CLI through npx. Git is optional. Claude Code loads the routing file; a line in AGENTS.md sends Codex to it. The session-start hook is Claude Code's. Reads the pack's fit declarations, the repository's files and, for onboard and refresh only, this machine's Claude Code history of it. Writes at most two files and one line, only on an explicit yes. The hook is off until you arm it, and then runs in every project on this machine."
+compatibility: "Any repository on a machine with Node 22+ and the Skills CLI through npx. Git is optional. Claude Code loads the routing file; a line in AGENTS.md sends Codex to it. The session-start hook installs for either. Reads the pack's fit declarations, the repository's files and, for onboard and refresh only, this machine's Claude Code history of it. Writes at most two files and one line, only on an explicit yes. The hook is off until you arm it, and then runs in every project on this machine."
 metadata:
   group: workflow
   lifecycle: release
-  version: "1.2.0"
+  version: "1.3.0"
   author: crissmoldovan
 allowed-tools: Read Write Edit Grep Glob Bash
 ---
@@ -36,8 +36,8 @@ file before it starts. That line is all this skill owns there: `apply --no-agent
 out, gives the file back as it was and remembers the no. It is not written under a local placement,
 since everyone who clones the repository shares `AGENTS.md`, nor into a generated file, a link, or a
 repository where `AGENTS.override.md` hides it; the plan then says why and gives the line to add by
-hand. The session-start check is a Claude Code hook; in Codex, run
-`node <skill-folder>/scripts/onboard.mjs check --repo <repository>` instead.
+hand. The session-start check installs for Codex with `install-check-hook.mjs --agent codex`, and
+Codex runs it once the user has approved it in its `/hooks`.
 
 **One yes, and everything is shown first.** The change list names every skill, every file and
 every hook, each with the evidence behind it and the undo that takes it back. Nothing is written

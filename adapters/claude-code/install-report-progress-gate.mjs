@@ -171,6 +171,8 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
+import { AGENTS, TRUST_AFTER_INSTALL, TRUST_AFTER_REMOVE, readAgent, resolveCodexHooksPath } from '../codex/target.mjs';
+
 import {
   COVERAGE_ENV_FLAG,
   GATE_ENV_FLAG,
@@ -281,8 +283,13 @@ export const SKILL_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/;
 export const STOP_TIMEOUT_SECONDS = 10;
 export const POST_TOOL_TIMEOUT_SECONDS = 5;
 
-const USAGE = `Usage: install-report-progress-gate.mjs [--mode observe|block] [--coverage 1|2] [--skills <names>] [--adopt] [--settings <path>]
-       install-report-progress-gate.mjs --remove [--adopt] [--settings <path>]
+const USAGE = `Usage: install-report-progress-gate.mjs [--agent claude|codex] [--mode observe|block] [--coverage 1|2] [--skills <names>] [--adopt] [--settings <path>]
+       install-report-progress-gate.mjs --remove [--agent claude|codex] [--adopt] [--settings <path>]
+
+--agent  whose hooks to write: claude (the default), in ~/.claude/settings.json, or codex, in
+         hooks.json under CODEX_HOME or ~/.codex. Codex runs a hook only after you approve it. In
+         Codex the gate arms on one thing, a subagent starting, so --coverage 1 and --skills, which
+         read tools Codex does not have, are refused there.
 
 observe  report to stderr what the gate would have blocked; never ends a turn. (default)
 block    hold the turn for one more round when an armed turn ends without a progress
@@ -387,7 +394,11 @@ export function resolveGatePath() {
  * other one. Here the mode is visible in `settings.json`, on the line that runs it, and
  * editing that one word is how a user disarms the gate without uninstalling it.
  */
-export function buildHookEntries({ mode, gatePath, nodePath = process.execPath, skills = [], coverage }) {
+export function buildHookEntries({ mode, gatePath, nodePath = process.execPath, skills = [], coverage, agent = 'claude' }) {
+  if (!AGENTS.includes(agent)) throw new Error(`agent must be one of: ${AGENTS.join(', ')}`);
+  const codex = agent === 'codex';
+  // Codex names no `Agent` or `Skill` tool, so the level and the list that read them would arm nothing.
+  if (codex && (coverage !== 2 || skills.length > 0)) throw new Error('refusing to write: in Codex the gate reads subagents starting, which is coverage 2, and no skill list');
   if (!WRITABLE_MODES.includes(mode)) throw new Error(`mode must be one of: ${WRITABLE_MODES.join(', ')}`);
   // No default here on purpose. The installer resolves the level from the flag, then the
   // installed gate, then DEFAULT_COVERAGE_LEVEL; a second, silent default in the builder is
@@ -406,8 +417,8 @@ export function buildHookEntries({ mode, gatePath, nodePath = process.execPath, 
   // The allowlist rides only on the hook that reads it, so the Stop and SubagentStart
   // commands stay identical whether or not a list was configured.
   const skillCommand = `${base} ${SKILLS_ENV_FLAG}=${shellQuote(watched.join(','))} ${shellQuote(nodePath)} ${shellQuote(gatePath)}`;
-  const removal = 'remove it by running this installer with --remove';
-  const armed = coverage === 2
+  const removal = `remove it by running this installer with ${codex ? '--agent codex ' : ''}--remove`;
+  const armed = codex ? 'a turn that started a subagent' : coverage === 2
     ? 'a turn that started a subagent, invoked a listed external-agent skill, or in which the harness started or stopped listing a background task'
     : 'a turn that dispatched a subagent through the Agent tool';
 
@@ -431,7 +442,8 @@ export function buildHookEntries({ mode, gatePath, nodePath = process.execPath, 
       describe: `${DESCRIBE_PREFIX} (${mode}, turn start): clears the Stop half's record of a block it spent in the previous turn, so it can block once in this one; it arms nothing and prints nothing, and ${removal}.`,
     },
     // A resume, at coverage 2 only: the level that reads the register is the only level a resume can mislead.
-    sessionStart: coverage !== 2 ? null : {
+    // Codex's Stop carries no register, so nothing there can be misled.
+    sessionStart: coverage !== 2 || codex ? null : {
       type: 'command',
       command,
       timeout: POST_TOOL_TIMEOUT_SECONDS,
@@ -443,7 +455,9 @@ export function buildHookEntries({ mode, gatePath, nodePath = process.execPath, 
       type: 'command',
       command,
       timeout: POST_TOOL_TIMEOUT_SECONDS,
-      describe: `${DESCRIBE_PREFIX} (${mode}, arming half): records that this turn started a subagent, which is one of the two things that let the Stop half fire at all — the other needs no hook of its own, because the harness hands the Stop payload its own list of background work, and ${removal}.`,
+      describe: codex
+        ? `${DESCRIBE_PREFIX} (${mode}, arming half): records that this turn started a subagent, which in Codex is the only thing that lets the Stop half fire at all, and ${removal}.`
+        : `${DESCRIBE_PREFIX} (${mode}, arming half): records that this turn started a subagent, which is one of the two things that let the Stop half fire at all — the other needs no hook of its own, because the harness hands the Stop payload its own list of background work, and ${removal}.`,
     },
     agentTool: coverage !== 1 ? null : {
       type: 'command',
@@ -779,8 +793,26 @@ async function writeSettings(settingsPath, settings) {
   await rename(temporary, settingsPath);
 }
 
+/** What the gate does in Codex, and what it cannot see there. Observed on 0.180.0 (`../NOTES.md`). */
+const CODEX_LIMITS = [
+  '',
+  'ARMED ON ONE THING, and on nothing else: a subagent started in this turn (SubagentStart).',
+  'Every other turn ends exactly as it would with the gate absent.',
+  '',
+  'It checks the SHAPE of the final message: that a "what is done", a "what is running" and a',
+  '"what is next" section are present, and that a running row carries a literal state and a',
+  'freshness. It cannot check whether anything in the report is true.',
+  '',
+  'WHAT IT CANNOT SEE IN CODEX, and can in Claude Code:',
+  '  - a command left running in the background: Codex does not list background work when a turn',
+  '    ends, so nothing arms on it, and a report that denies it is not refused;',
+  '  - a skill you would name with --skills: Codex reads a skill as a file and has no tool for it.',
+  '',
+  '',
+];
+
 function parseArguments(argv) {
-  const options = { mode: null, modeGiven: false, coverage: null, settingsPath: null, skills: [], skillsGiven: false, remove: false, adopt: false, help: false };
+  const options = { agent: 'claude', mode: null, modeGiven: false, coverage: null, settingsPath: null, skills: [], skillsGiven: false, remove: false, adopt: false, help: false };
   let skillsGiven = false;
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
@@ -794,6 +826,9 @@ function parseArguments(argv) {
       // number: this flag decides how often a turn can be held, and a guess is not good enough.
       if (value !== '1' && value !== '2') throw new Error('--coverage must be 1 or 2');
       options.coverage = Number(value);
+    } else if (argument === '--agent') {
+      index += 1;
+      options.agent = readAgent(argv[index]);
     } else if (argument === '--settings') {
       index += 1;
       options.settingsPath = argv[index] ?? '';
@@ -813,6 +848,11 @@ function parseArguments(argv) {
     if (skillsGiven) throw new Error('--remove takes no --skills');
     if (options.coverage !== null) throw new Error('--remove takes no --coverage');
     return options;
+  }
+  if (options.agent === 'codex') {
+    if (options.coverage === 1) throw new Error('--coverage 1 reads the Agent tool, which Codex does not have, so it would arm nothing there');
+    if (skillsGiven) throw new Error('--skills reads the Skill tool, which Codex does not have, so it would arm nothing there');
+    options.coverage = 2;
   }
   // No default here: a re-run keeps the mode of the gate already in the file, as it keeps the level, so the
   // default — for a new install only — is resolved once the file has been read (`resolveInstallMode`).
@@ -835,7 +875,8 @@ export async function main(argv = process.argv.slice(2), context = {}) {
     return 0;
   }
 
-  const settingsPath = options.settingsPath || resolveSettingsPath(env);
+  const codex = options.agent === 'codex';
+  const settingsPath = options.settingsPath || (codex ? resolveCodexHooksPath(env) : resolveSettingsPath(env));
   try {
     const settings = await readSettings(settingsPath);
     if (options.remove) {
@@ -871,6 +912,7 @@ export async function main(argv = process.argv.slice(2), context = {}) {
             : `No report-progress gate was installed in ${settingsPath}. Nothing changed.`);
         }
         stdout.write(`${report.join('\n')}\n`);
+        if (codex && removed > 0) stdout.write(TRUST_AFTER_REMOVE);
         return 0;
       }
       if (report.length > 0) stdout.write(`${report.join('\n')}\n`);
@@ -879,10 +921,10 @@ export async function main(argv = process.argv.slice(2), context = {}) {
         ...unownedLines(unowned),
       ];
       if (unowned.some((hook) => hook.kind === 'adoptable')) {
-        still.push('To remove each hook above that runs this gate in a shape this installer never writes, run this script again with --remove --adopt.');
+        still.push(`To remove each hook above that runs this gate in a shape this installer never writes, run this script again with ${codex ? '--agent codex ' : ''}--remove --adopt.`);
       }
       if (unowned.some((hook) => hook.overridable)) {
-        still.push(`To take over ${OVERRIDE_ADVICE}, run this script again with --remove --adopt — check first that each is the gate.`);
+        still.push(`To take over ${OVERRIDE_ADVICE}, run this script again with ${codex ? '--agent codex ' : ''}--remove --adopt — check first that each is the gate.`);
       }
       still.push(...leftAloneReport(leftAlone));
       stderr.write(`${still.join('\n')}\n`);
@@ -909,7 +951,7 @@ export async function main(argv = process.argv.slice(2), context = {}) {
 
     // The mode the same way as the level: named, then installed, then the default.
     const mode = resolveInstallMode({ named: options.mode, existing });
-    const entries = buildHookEntries({ mode, gatePath: resolveGatePath(), skills: options.skills, coverage });
+    const entries = buildHookEntries({ mode, gatePath: resolveGatePath(), skills: options.skills, coverage, agent: options.agent });
     // Named before installing, because installing edits `settings` in place.
     const unownedBefore = options.adopt ? findUnownedGateHooks(settings) : [];
     const adoptable = unownedBefore.filter((hook) => hook.kind === 'adoptable');
@@ -928,7 +970,7 @@ export async function main(argv = process.argv.slice(2), context = {}) {
       if (takenOver.length > 0) stdout.write(`${tookOverLine(takenOver)}\n${OVERRIDE_BASIS}\n`);
       if (adoptable.length === 0 && takenOver.length === 0) stdout.write('Adopted none: no hook in this file ran this gate in a shape this installer never writes.\n');
     }
-    stdout.write(`${describeLevel({ named: options.coverage, existing, coverage })}\n`);
+    if (!codex) stdout.write(`${describeLevel({ named: options.coverage, existing, coverage })}\n`);
     const modeLine = describeMode({ named: options.mode, existing, mode });
     if (modeLine) stdout.write(`${modeLine}\n`);
     // Like the mode, a skill list is not carried over, so an update that drops one says so rather
@@ -941,10 +983,10 @@ export async function main(argv = process.argv.slice(2), context = {}) {
     if (existing && !existing.events.includes(TURN_HOOK_EVENT)) {
       stdout.write(`Added a ${TURN_HOOK_EVENT} hook: the gate already in this file had none, so its record of a spent block did not outlast a re-arm later in the same turn. With it, the gate blocks at most once per turn.\n`);
     }
-    if (coverage === 2 && existing && !existing.events.includes(SESSION_START_EVENT)) {
+    if (!codex && coverage === 2 && existing && !existing.events.includes(SESSION_START_EVENT)) {
       stdout.write(`Added a ${SESSION_START_EVENT} hook (matcher ${RESUME_MATCHER}): without it, the first turn after resuming a session in a fresh process read the old process's background work as gone, and cost one block.\n`);
     }
-    stdout.write((coverage === 1 ? [
+    stdout.write((codex ? CODEX_LIMITS : coverage === 1 ? [
       '',
       'ARMED ON ONE THING, and on nothing else:',
       '  - a subagent dispatched through the Agent tool in this turn (PostToolUse, matcher',
@@ -1015,7 +1057,13 @@ export async function main(argv = process.argv.slice(2), context = {}) {
       '    sampled in time to see.',
       '',
     ]).join('\n'));
-    if (mode === 'block') {
+    if (codex) {
+      stdout.write(`${{
+        block: 'Block mode holds the turn for one more round, at most once per turn, and then stands down.',
+        observe: 'Observe mode never holds a turn. It hands Codex what it would have blocked as a warning for\nyou, which the terminal app shows and codex exec does not print.',
+        off: 'Off: every hook this wrote still runs on its event and does nothing.',
+      }[mode]}\n\n`);
+    } else if (mode === 'block') {
       stdout.write([
         'Block mode holds the turn for one more round, at most once per turn, and then stands',
         'down: if the next message still has no report, the turn ends anyway. That ceiling is',
@@ -1046,17 +1094,19 @@ export async function main(argv = process.argv.slice(2), context = {}) {
       ].join('\n'));
     }
     stdout.write((mode === 'off' ? [
-      'Remove it entirely: run this script with --remove.',
+      `Remove it entirely: run this script with ${codex ? '--agent codex ' : ''}--remove.`,
       '',
     ] : [
       `Disarm without uninstalling: change ${GATE_ENV_FLAG}=${mode} to`,
       `${GATE_ENV_FLAG}=off in the commands this wrote, and change nothing else in them: a`,
       'command that is no longer exactly what this installer writes is not recognised as its',
-      'own, and a re-run keeps the gate off. Remove it entirely: run this script with --remove.',
+      'own, and a re-run keeps the gate off. Remove it entirely: run this script with',
+      `${codex ? '--agent codex ' : ''}--remove.`,
       '',
     ]).join('\n'));
     const written = Object.fromEntries(Object.entries(entries).filter(([, entry]) => entry !== null));
     stdout.write(`\nHooks written:\n${JSON.stringify(written, null, 2)}\n`);
+    if (codex) stdout.write(TRUST_AFTER_INSTALL);
     return 0;
   } catch (error) {
     stderr.write(`${error.message}\n`);

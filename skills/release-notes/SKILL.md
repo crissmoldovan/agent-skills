@@ -2,11 +2,11 @@
 name: release-notes
 description: "Write the note for one version and put it everywhere the project records releases — what shipped, why it shipped, and what it means for a reader deciding whether to adopt it. Symptoms: ship/cut a release, publish to npm, bump the version, changeset, release notes, CHANGELOG entry, tag a version, patch/minor/major release, create a GitHub/GitLab Release. It writes and places the note and makes the semver call; for describing a change that already landed use describe-changes, and for a what's-new feature inside a product use release-ledger."
 license: MIT
-compatibility: "Any project that records releases somewhere a reader can find them — a changelog file, a changeset directory, a releases document, a forge Release page. Discovering the version and the destinations needs read access to the repository, and publishing needs the destination's existing credential. An optional Claude Code PreToolUse gate, installed by the user and nobody else, refuses a release whose version no release-note file mentions. Output is the note, in every destination the project uses."
+compatibility: "Any project that records releases somewhere a reader can find them — a changelog file, a changeset directory, a releases document, a forge Release page. Discovering the version and the destinations needs read access to the repository, and publishing needs the destination's existing credential. An optional gate for Claude Code or Codex, installed by the user and nobody else, refuses a release whose version no release-note file mentions. Output is the note, in every destination the project uses."
 metadata:
   group: workflow
   lifecycle: release
-  version: "1.1.2"
+  version: "1.1.3"
   author: crissmoldovan
 allowed-tools: Read Write Edit Grep Glob Bash
 ---
@@ -25,13 +25,13 @@ value is the *why* and the *impact* — the parts git history does not carry.
 ### The mechanical half, which is not this file
 
 A separate, optional gate refuses the release command itself when the version being released
-is not mentioned in any file that records releases. It is a Claude Code `PreToolUse` hook
-carried in this pack's adapter directory (`adapters/claude-code/release-notes-gate.sh`), with
+is not mentioned in any file that records releases. It is a `PreToolUse` hook, for Claude Code
+or, with its installer's `--agent codex`, for Codex, carried in this pack's adapter directory (`adapters/claude-code/release-notes-gate.sh`), with
 its own installer beside it. It is off until a user installs it, and gone when they run that
 installer with `--remove`. Everything above and below is unchanged by it: this file executes
 nothing, and nothing in this skill may install the gate or arm it on a user's behalf. If you
-want it, say so to the user and let them run it. This pack carries no such gate for Codex: there,
-check by hand that a release-note file names the version before you run the release command.
+want it, say so to the user and let them run it. In Codex it cannot see a release
+typed into a shell session that is already open.
 
 **What it does.** It reads Bash commands and acts on four shapes: `npm|pnpm|yarn publish` and
 `changeset publish`, `gh|glab release create <tag>`, a release-looking `git tag`, and a `git

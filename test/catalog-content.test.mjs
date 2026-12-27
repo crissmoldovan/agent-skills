@@ -72,10 +72,10 @@ test('package README lists every discovered skill with description and detail li
   }
 });
 
-test('v0.38.0 release metadata, catalog, and review ownership cover the complete pack', async () => {
-  assert.equal(rootPackage.version, '0.38.0');
-  assert.equal(rootLock.version, '0.38.0');
-  assert.equal(rootLock.packages[''].version, '0.38.0');
+test('v0.39.0 release metadata, catalog, and review ownership cover the complete pack', async () => {
+  assert.equal(rootPackage.version, '0.39.0');
+  assert.equal(rootLock.version, '0.39.0');
+  assert.equal(rootLock.packages[''].version, '0.39.0');
 
   const entries = await (await import('node:fs/promises')).readdir(new URL('skills/', root), { withFileTypes: true });
   const skillNames = entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
@@ -1420,17 +1420,17 @@ test('the flat skill list is in the catalog order it claims, and covers the pack
   assert.deepEqual([...flat].sort(), onDisk, 'the flat list and the pack differ');
 });
 
-// Codex loads neither `.claude/rules/` nor `.claude/skills/`, and this pack's Claude Code hooks have no
-// Codex form, so a skill that leans on one of them says what to do in Codex.
+// Codex loads neither `.claude/rules/` nor `.claude/skills/`, and a hook it runs sees less than Claude
+// Code's, so a skill that leans on one of them says what to do in Codex.
 test('a skill that leans on something only Claude Code has says what to do in Codex', async () => {
   for (const [file, says] of [
     ['skills/onboard-project/SKILL.md', /^compatibility: ".*a line in AGENTS\.md sends Codex to it/m],
     ['skills/onboard-project/SKILL.md', /Codex reads `AGENTS\.md`, not `\.claude\/rules\/`/],
-    ['skills/onboard-project/SKILL.md', /in Codex, run\s+`node <skill-folder>\/scripts\/onboard\.mjs check --repo <repository>`/],
-    ['skills/update-agent-skills/SKILL.md', /There\s+is no hook for Codex: there, run the checker by hand/],
+    ['skills/onboard-project/SKILL.md', /`install-check-hook\.mjs --agent codex`/],
+    ['skills/update-agent-skills/SKILL.md', /Codex takes `notify` only/],
     ['skills/update-agent-skills/references/adapting.md', /`\.agents\/skills\/<name>` pointing to\s+`\.\.\/\.\.\/\.claude\/skills\/<name>`/],
-    ['skills/release-notes/SKILL.md', /no such gate for Codex/],
-    ['skills/report-progress/SKILL.md', /no such gate for Codex/],
+    ['skills/release-notes/SKILL.md', /`--agent codex`[^]*In Codex it cannot see a release\s+typed into a shell session/],
+    ['skills/report-progress/SKILL.md', /`--agent codex`[^]*In Codex it arms on a subagent starting and on nothing else/],
     ['skills/resume-after-limit/SKILL.md', /^compatibility: ".*Not for Codex/m],
     ['skills/mine-session-transcripts/SKILL.md', /^compatibility: "Claude Code transcripts/m],
   ]) assert.match(await read(file), says, file);

@@ -6,7 +6,7 @@ compatibility: "Agent Skills-compatible agents; the generic Skills CLI for manag
 metadata:
   group: workflow
   lifecycle: release
-  version: "1.1.2"
+  version: "1.2.0"
   author: crissmoldovan
 allowed-tools: Read Write Grep Glob Bash Agent Workflow
 ---
@@ -210,14 +210,16 @@ end of a cache window.
 
 ### Being told, and being updated
 
-`scripts/install-freshness-hook.mjs` writes a Claude Code `SessionStart` hook that
-runs the checker. The user runs this. No skill may install it on their behalf. There
-is no hook for Codex: there, run the checker by hand, as above.
+`scripts/install-freshness-hook.mjs` writes a `SessionStart` hook that runs the
+checker, for Claude Code or, with `--agent codex`, for Codex. The user runs this. No
+skill may install it on their behalf. Codex takes `notify` only, and runs the hook
+only after the user has approved it in its `/hooks`.
 
 ```bash
 node scripts/install-freshness-hook.mjs --mode notify --source <owner>/<repo>
 node scripts/install-freshness-hook.mjs --mode auto --source <owner>/<repo>
-node scripts/install-freshness-hook.mjs --remove
+node scripts/install-freshness-hook.mjs --agent codex --mode notify --source <owner>/<repo>
+node scripts/install-freshness-hook.mjs --remove    # with --agent codex for Codex's
 ```
 
 `notify` reports and stops. It cannot mutate anything, because the checker cannot.

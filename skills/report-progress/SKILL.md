@@ -2,11 +2,11 @@
 name: report-progress
 description: "Report progress on long or multi-phase work in a fixed shape — what is done, what is running, what is next — keeping verified numbers separate from claimed ones, naming the user-facing consequence, and stating corrections out loud. Use when work spans phases, background agents, or more than one turn, or when the reader asks for a percentage, an ETA, or updates at a set interval."
 license: MIT
-compatibility: "Any agent that writes prose to a user; nothing to install, plus an optional user-installed Claude Code Stop-hook gate. A count is verified only where the agent can run its command; elsewhere it is labelled as someone else's claim. Running rows come from agent-lifecycle evidence, or its no-evidence sentence stands in. Output is the report, checked against its checklist; on a cadence the agent also arms a timed tick and writes a standing order into the file the work is tracked in."
+compatibility: "Any agent that writes prose to a user; nothing to install, plus an optional user-installed Stop-hook gate for Claude Code or Codex. A count is verified only where the agent can run its command; elsewhere it is labelled as someone else's claim. Running rows come from agent-lifecycle evidence, or its no-evidence sentence stands in. Output is the report, checked against its checklist; on a cadence the agent also arms a timed tick and writes a standing order into the file the work is tracked in."
 metadata:
   group: workflow
   lifecycle: release
-  version: "1.1.2"
+  version: "1.1.3"
   author: crissmoldovan
 allowed-tools: Read Grep Glob Bash
 ---
@@ -47,14 +47,14 @@ checked against anything.
 ### The mechanical half, which is not this file
 
 A separate, optional gate can hold a turn open when a report is owed and missing. It is a
-Claude Code `Stop` hook carried in this pack's adapter directory
+`Stop` hook, for Claude Code or, with its installer's `--agent codex`, for Codex, carried in this pack's adapter directory
 (`adapters/claude-code/report-progress-gate.mjs`), with its own installer beside it. It is
 off until a user installs it, and gone when they run that installer with `--remove`. How wide
 it arms is a level the user chooses with `--coverage 1|2`: a new install gets `1`, and
 re-running the installer to update keeps whatever level is already installed, so updating the
 pack never changes that level. The paragraphs above are unchanged by it: this file
 still executes nothing, and nothing in this skill can install the gate or arm it on a user's
-behalf. This pack carries no such gate for Codex, where the checklist at the end is the only check.
+behalf. In Codex it arms on a subagent starting and on nothing else: Codex lists no background work.
 
 - **H6. Nothing in this skill installs or arms the gate.** The user runs its installer, or
   nobody does, and no project that adapts this skill adds a step that does it for them.
