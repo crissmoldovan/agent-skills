@@ -307,6 +307,42 @@ test('updating the pack silences the notice immediately instead of nagging out t
   assert.equal(result.state, 'current');
 });
 
+// Reported on 2026-12-27: five skills updated to a release made after the snapshot were all called stale,
+// with the command to update them again, because the cached snapshot was older than the installs.
+test('a skill updated after the cached snapshot is checked again, not called stale against it', async () => {
+  const { lockPath, cachePath } = await scratch('installed-since');
+  const at = Date.parse('2026-12-27T03:44:50.000Z');
+  const updated = (hash, time) => writeLock(lockPath, { blocks: lockEntry('blocks', hash, { updatedAt: new Date(time).toISOString() }) });
+  const tree = (hash) => stubFetch([['/git/trees/', () => jsonResponse(treeResponse({ 'skills/blocks': hash }))], ['/releases/latest', () => jsonResponse(RELEASE)]]);
+  const run = (now, fetchImpl) => checkPackFreshness({ source: SOURCE, lockPath, cachePath, now, env: {}, fetchImpl });
+  const minutes = (count) => count * 60 * 1000;
+
+  await updated('old', at - minutes(600));
+  assert.equal((await run(at, tree('old'))).state, 'current');
+
+  // The release is out and installed ten minutes later, inside the cache's hour.
+  await updated('new', at + minutes(10));
+  const asked = tree('new');
+  const after = await run(at + minutes(20), asked);
+  assert.equal(after.state, 'current');
+  assert.equal(asked.calls.length, 1);
+
+  // Asked once: the new snapshot is younger than the install, so the next session reuses it.
+  const quiet = tree('new');
+  assert.equal((await run(at + minutes(30), quiet)).state, 'current');
+  assert.equal(quiet.calls.length, 0);
+
+  // A skill that is behind the new list is still stale, and one with no usable time is judged as before.
+  await updated('older', at + minutes(40));
+  assert.equal((await run(at + minutes(50), tree('new'))).state, 'stale');
+  for (const updatedAt of [undefined, 'not a time', new Date(at + minutes(9000)).toISOString()]) {
+    await writeLock(lockPath, { blocks: lockEntry('blocks', 'other', { updatedAt }) });
+    const none = tree('new');
+    assert.equal((await run(at + minutes(55), none)).state, 'stale');
+    assert.equal(none.calls.length, 0, `asked again for ${updatedAt}`);
+  }
+});
+
 test('a failed check is not retried on every session start', async () => {
   const { lockPath, cachePath } = await scratch('ttl-unknown');
   await writeLock(lockPath, { blocks: lockEntry('blocks', 'sha-old') });

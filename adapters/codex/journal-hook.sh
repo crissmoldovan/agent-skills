@@ -3,15 +3,8 @@
 # through this script exits 0, whether or not anything was actually
 # recorded.
 #
-# UNVERIFIED. Codex is not installed on the machine that built this adapter
-# (see ../NOTES.md, Step 4 -- checked and recorded, not skipped). Everything
-# this script assumes about Codex's hook contract comes from OpenAI's
-# published documentation (developers.openai.com/codex/hooks, mirrored at
-# learn.chatgpt.com/docs/hooks, read 2026-09-08), never from a captured
-# payload. See ../codex/README.md for exactly what is documented versus
-# assumed, field by field. Nothing in this file has been run against a real
-# Codex session. Treat it as a starting point to validate on a machine that
-# has Codex installed, not as a tested integration.
+# VERIFIED on Codex 0.180.0, 2026-12-27, in real sessions. See
+# ../codex/README.md for what was seen and what was not.
 #
 # The actual event -> observation mapping lives in journal-hook.mjs, run as
 # a Node script rather than in this file's own POSIX sh, for the same reason
@@ -46,12 +39,8 @@
 #   AGENT_JOURNAL_HARNESS    read by agent-journal itself, not this script.
 #                            journal-hook.mjs additionally SETS
 #                            AGENT_JOURNAL_SESSION (from the payload's own
-#                            session_id, documented for every event) and,
-#                            for SubagentStart/SubagentStop, AGENT_JOURNAL_AGENT
-#                            from an assumed agent_id field -- see that
-#                            file's comments on why that field name is a
-#                            guess carried over from Claude Code's own
-#                            naming, not a documented Codex field.
+#                            session_id) and, for whatever a subagent did,
+#                            AGENT_JOURNAL_AGENT from its agent_id.
 #
 # The same pattern that does NOT belong here, verified live rather than
 # assumed (see ../claude-code/journal-hook.sh for the original finding this

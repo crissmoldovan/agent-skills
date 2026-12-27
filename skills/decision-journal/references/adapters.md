@@ -243,33 +243,30 @@ as evidence that the thing did not happen.
   checkout", so nothing can capture it automatically.
 - **`permission` is wired on neither adapter, for two different reasons that both
   matter.** On Claude Code, `PermissionRequest` was attempted directly and never fired
-  in any captured session — there is no confirmed source to wire. On Codex, the
-  opposite problem: its documentation confirms the event exists and describes its hook
-  output as able to allow or deny the request it fires for, which is a live steering
-  mechanism this project has no way to test safely without a real Codex install. Either
+  in any captured session — there is no confirmed source to wire. On Codex the event
+  exists, and its hook's output allows or denies the request it fires for, so an
+  observer there could become the thing that denies it. Either
   way, a decision entry that wants to say a specific permission was granted or denied
   still needs a hand-typed `tool_use` anchor to whatever record of that decision exists
   outside the observation plane.
-- **`tool_failure` is unresolved on Claude Code and undocumented on Codex.** A Claude
+- **`tool_failure` is unresolved on Claude Code and does not exist on Codex.** A Claude
   Code probe run produced a model reply quoting an exact tool error with no
   corresponding hook event of any kind in the log — genuinely unknown whether the
   harness suppresses the hook for a client-validated failure, or the model asserted a
-  call it never made. Codex's own published hooks documentation does not name a
-  distinct failure event at all; a failed call there is assumed (not confirmed) to
-  arrive folded into `PostToolUse`'s own `tool_response`. Either way, a claim that a
-  specific tool call failed for a specific reason is not something either adapter can
-  currently back with an observation — anchor it by hand, or to the transcript.
+  call it never made. Codex sends a failed command as an ordinary `tool_result`, its
+  error text in the summary and no exit code. So on Codex a result can be cited for what
+  it printed; on Claude Code, anchor a failure by hand, or to the transcript.
 - **`UserPromptSubmit` (Claude Code) and its close Codex analogue of the same name are
   observed/documented and real, but map to none of the fourteen observation kinds.**
   Both fire at the *start* of a turn; `turn_end` is defined as the end of one, and no
   kind was invented to cover the gap. If a decision hinges on exactly what the user
   asked for, cite the prompt directly (a `message` anchor) rather than expecting an
   observation to carry it.
-- **A tool call made from inside a running subagent may not be attributable to that
-  subagent.** Neither adapter has ever captured a `PreToolUse`/`PostToolUse` payload
-  fired from inside a dispatched subagent, so it is unconfirmed whether such a payload
-  even carries an agent identifier either adapter could route on. Every current mapping
-  assumes the top-level session identity for tool events.
+- **On Claude Code, a tool call made from inside a running subagent may not be
+  attributable to that subagent.** No such payload was ever captured there, so it is
+  unconfirmed whether one carries an agent identifier, and the mapping assumes the
+  top-level session. Codex does name the subagent, and its adapter records the call
+  under it.
 
 None of this is a defect to route around quietly. It is the reason Plane B's
 `--anchor` flag stays manual for these cases rather than the skill quietly implying
@@ -330,9 +327,8 @@ adapter — five back-to-back `PreToolUse` calls, `performance.now()` around the
 | running from TypeScript source via `--experimental-strip-types` | 109–143ms |
 
 That is two Node process starts, so it tracks whatever process-start costs on the
-machine in question — re-measure before treating it as authoritative anywhere else,
-and certainly before treating it as a claim about Codex, where no equivalent
-measurement exists at all (see below). An earlier revision of this page claimed
+machine in question — re-measure before treating it as authoritative anywhere else.
+The Codex adapter does the same work and took about 100ms a call when it was measured (below). An earlier revision of this page claimed
 270–470ms from the same five-call method; re-running it produced the table above, and
 the difference is almost entirely cold-versus-warm caches.
 
@@ -344,14 +340,14 @@ either adapter's README, "Why it shells out instead of writing JSONL directly."
 
 | | Claude Code | Codex |
 | --- | --- | --- |
-| **Status** | Built and tested against **real captured payloads** from a throwaway probe session (`adapters/NOTES.md`), plus a black-box test suite that runs the actual `.sh` script. | **Unverified.** Codex is not installed on the machine that built this adapter — searched for plainly, not skipped (`adapters/NOTES.md`, Step 4). Built entirely from OpenAI's published hooks documentation. Nothing here has been run against a real Codex session. |
-| **Field names** | Taken from real JSON this project captured and pasted verbatim into `adapters/NOTES.md`. | A handful (`tool_input`, `tool_use_id`, `tool_response`, `session_id`, `cwd`, `hook_event_name`) are documented explicitly by OpenAI. The rest (`agent_id`, `agent_type`, `reason`, `trigger`, `last_assistant_message`) are **carried over from Claude Code's own naming by analogy** — a wrong guess degrades to "field absent," never a crash, but "does not crash" is a much weaker claim than "is correct." |
-| **Per-call cost** | Measured: 68–78ms warm, 168–327ms on the first cold call. | Not measured — no session to measure against. Extrapolated from the identical two-subprocess design. A documented Codex-specific risk: `SessionEnd`/`Interrupt` hooks are described with a much shorter default timeout than other events, tight enough that this adapter's own cost could exceed it under load. |
-| **`PermissionRequest`** | Unwired: attempted directly, never confirmed to fire. | Unwired: confirmed by Codex's own docs to exist and to be able to steer an allow/deny decision through its own hook output — left out as a **safety** decision, since this project cannot test that path without a real install. |
-| **Test suite** | `packages/agent-journal/test/adapter-claude-code.test.ts` — runs the real script against both real-shaped and adversarial input. | `packages/agent-journal/test/adapter-codex.test.ts` — runs the real script (so rules 1–3 are genuinely verified: exit codes, timeouts, and redaction do not depend on Codex's payload shapes being right), but the mapping tests use payloads *built from documentation*, not captured ones. A green test here proves the adapter does what its own documentation-derived model says Codex will send — not that Codex actually sends that. |
+| **Status** | Built and tested against **real captured payloads** from a throwaway probe session (`adapters/NOTES.md`), plus a black-box test suite that runs the actual `.sh` script. | Written from OpenAI's documentation, then **run in real sessions of Codex 0.180.0 on 2026-12-27**: all 36 events it maps were recorded, a subagent's own command and three compactions among them (`adapters/NOTES.md`, addendum of that date). |
+| **Field names** | Taken from real JSON this project captured and pasted verbatim into `adapters/NOTES.md`. | Seen in captured payloads. Every name first assumed from Claude Code's turned out right. |
+| **Per-call cost** | Measured: 68–78ms warm, 168–327ms on the first cold call. | Measured: about 100ms (84–152), 134ms for the first call. Codex stops a `SessionEnd` hook after 1s, or up to 3s when it asks for more, as the ready-made fragment does. |
+| **`PermissionRequest`** | Unwired: attempted directly, never confirmed to fire. | Unwired for safety: its hook's output allows or denies the request. |
+| **Not tried** | See the bullets above. | A manual compaction, an interrupt, a resumed session, and the terminal app: both sessions ran under `codex exec`. |
+| **Test suite** | `packages/agent-journal/test/adapter-claude-code.test.ts` — runs the real script against both real-shaped and adversarial input. | `packages/agent-journal/test/adapter-codex.test.ts` — the same, with the fields Codex was seen to send. |
 
 An adapter documented as tested when it was not is worse than one honestly labelled
 untested — this project has already shipped one false "verified" claim and paid for
-it. The Codex row above is written to be uncomfortable to read, on purpose: closing the
-gap it describes means running this against a real Codex install and reporting back
-what actually happened, not finding more documentation to read.
+it. The Codex column said **Unverified** until the adapter had run, and says now what was
+run and what was not.

@@ -694,6 +694,15 @@ except `SessionEnd`, `permission_mode`; every one inside a turn also `turn_id`, 
 | `Stop` | `last_assistant_message`, `stop_hook_active` | `true` on the `Stop` after a block. No `background_tasks`, with a `sleep` left running |
 | `SessionEnd` | `reason` | `other` |
 
+**From a second set of runs that day, OBSERVED,** with the journal adapter installed beside the capture:
+
+- A failed command (`cat` of a file that is not there) fires `PostToolUse`, its error text in
+  `tool_response` and no exit code. A hook for `PostToolUseFailure` never fired.
+- A tool call made inside a subagent carries `agent_id` and `agent_type`; one by the main agent carries neither.
+- An automatic compaction fires `PreCompact`, `PostCompact` (`trigger: "auto"`) and then `SessionStart` with
+  `source: "compact"`, in the same turn.
+- The adapter recorded all 36 events it maps.
+
 **Answers, OBSERVED.** `hookSpecificOutput.additionalContext` from `SessionStart` reached the model.
 `permissionDecision: "deny"` from `PreToolUse` stopped the command, and the model quoted
 `permissionDecisionReason`. `{"decision":"block","reason":…}` from `Stop` sent the turn back with the

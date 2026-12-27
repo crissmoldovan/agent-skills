@@ -17,7 +17,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "AGENT_JOURNAL_WORKSPACE=REPLACE_ME_WORKSPACE AGENT_JOURNAL_HARNESS=codex sh /absolute/path/to/agent-skills/adapters/codex/journal-hook.sh"
+            "command": "AGENT_JOURNAL_WORKSPACE=REPLACE_ME_WORKSPACE AGENT_JOURNAL_HARNESS=codex sh /absolute/path/to/agent-skills/adapters/codex/journal-hook.sh",
+            "timeout": 3
           }
         ]
       }

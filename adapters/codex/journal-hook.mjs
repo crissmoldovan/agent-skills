@@ -1,34 +1,15 @@
 #!/usr/bin/env node
 // The event -> observation mapping for the Codex adapter.
 //
-// UNVERIFIED, in full. Codex is not installed on the machine that wrote this
-// file (../NOTES.md, Step 4 -- searched for, plainly absent, not skipped).
-// Everything below is built against OpenAI's published Codex documentation
-// for its "hooks" system (developers.openai.com/codex/hooks, mirrored at
-// learn.chatgpt.com/docs/hooks, read 2026-09-08) rather than a payload
-// anyone here captured. Where a field name below is a documented Codex
-// field, the comment says so; where it is inferred by analogy to Claude
-// Code's own field names because Codex's own docs did not spell out the
-// per-event JSON down to that level, the comment says that too. Nothing in
-// this file has been run against a real Codex session -- see
-// ../codex/README.md for the full accounting and do not read this file's
-// confidence as higher than that.
+// VERIFIED on Codex 0.180.0, 2026-12-27: run in real sessions, every mapped event
+// Codex sent was recorded with its fields (../NOTES.md, addendum of that date).
+// It was first written from OpenAI's documentation alone, and every field name
+// it had assumed turned out right.
 //
-// Codex documents two separate extensibility surfaces, not one:
-//   - `notify`: a long-standing, simpler mechanism -- a single external
-//     program invoked with the event JSON as a CLI ARGUMENT (not stdin),
-//     documented to fire only for one event, "agent-turn-complete".
-//   - `hooks` (hooks.json / an inline [hooks] table in config.toml): a
-//     considerably newer, more elaborate system whose event names
-//     (SessionStart, SessionEnd, PreToolUse, PostToolUse, PermissionRequest,
-//     PreCompact, PostCompact, UserPromptSubmit, SubagentStart, SubagentStop,
-//     Stop, Interrupt) and stdin-JSON-in/JSON-out shape closely mirror
-//     Claude Code's own hook system. This file is built against the SECOND
-//     of those, because it is the one with tool-level events, and because
-//     its shape is the closer analogue to what the Claude Code adapter
-//     already does. `notify`'s one event is a strict subset of what `Stop`
-//     already gives here, so it adds nothing this file would otherwise
-//     miss -- see README.md for why it is not wired separately.
+// Codex has two extensibility surfaces. `notify` runs one program with the event
+// as a CLI argument, for the end of a turn only. `hooks` (hooks.json, or [hooks]
+// in config.toml) has the tool-level events and Claude Code's shape. This file
+// is built on the second; the first adds nothing `Stop` does not give here.
 //
 // Three rules this file lives by (see ../README.md for the full versions,
 // and for a Codex-specific sharpening of rule 1 that Claude Code's own
@@ -50,24 +31,14 @@
 const MAX_FIELD_CHARS = 4000;
 
 // How long to wait for the hook payload to fully arrive on stdin before
-// giving up. Codex's own documentation was not fetched showing how promptly
-// it closes stdin after writing a hook payload (nothing here was captured
-// to check, per the file header) -- this bound exists purely as a safety
-// net against a harness that never closes stdin, per rule 2, mirroring the
-// Claude Code adapter's own value pending real evidence either way.
+// giving up. Codex closes stdin promptly; this is a safety net against a
+// harness that never does, per rule 2, at the Claude Code adapter's own value.
 const STDIN_TIMEOUT_MS = 1500;
 
 // How long `agent-journal observe` itself gets before this script stops
-// waiting on it and moves on. Worth flagging a Codex-specific wrinkle here:
-// its own hooks documentation describes SessionEnd and Interrupt hooks as
-// defaulting to a much shorter timeout than other events (on the order of a
-// second, capped low even when raised) before Codex itself kills the hook
-// process outright. This script's own 3s bound is therefore a ceiling this
-// process imposes on itself, not a guarantee Codex will wait that long for
-// SessionEnd -- if Codex's own shorter timeout fires first, the hook is
-// killed before this bound ever matters, and per rule 1 that must still not
-// fail the SessionEnd call, which is Codex's responsibility, not this
-// script's. Not verified either way.
+// waiting on it. Codex itself stops a SessionEnd hook after 1 s, or after up to
+// 3 s when the hook asks for that, as hooks-fragment.json does; a whole call took
+// about 0.1 s.
 const OBSERVE_TIMEOUT_MS = 3000;
 
 function truncate(value, max) {
@@ -75,27 +46,17 @@ function truncate(value, max) {
   return `${value.slice(0, max)}...(truncated ${value.length - max} more chars)`;
 }
 
-// Only for fields expected to arrive as plain strings. A non-string here is
-// a shape this script was not built against -- for a field whose very name
-// is a documented-by-analogy guess (agent_id, agent_type, trigger,
-// last_assistant_message; see the per-case comments below), a wrong guess
-// at the name means this simply returns undefined and the field is dropped,
-// not a crash. Absent stays absent, same rule normalizeObservationData
-// (src/observe.ts) follows for the same reason -- and the reason this
-// script can afford to guess at all: a wrong guess degrades to "nothing
-// recorded for that field", never to a thrown error that could touch rule 1.
+// Only for fields expected to arrive as plain strings. Anything else is a
+// shape this script was not built against, and the field is dropped: absent
+// stays absent, never a thrown error that could touch rule 1.
 function str(value) {
   return typeof value === 'string' ? value : undefined;
 }
 
-// For fields expected to arrive as objects (tool_input, tool_response) --
-// these vary per tool, and Codex's own tool set (its docs mention
-// `apply_patch` alongside shell-style commands, not necessarily Claude
-// Code's Read/Write/Edit/Bash/Agent names) was never captured here either.
-// Rather than special-case any tool's shape, this renders whatever came
-// through as JSON uniformly -- the same choice the Claude Code adapter
-// makes, and for Codex it additionally means this mapping does not depend
-// on knowing Codex's actual tool names at all.
+// tool_input arrives as an object that varies by tool, and tool_response as a
+// string for every tool seen so far. Rather than special-case any tool, this
+// renders whatever came through, so the mapping does not depend on Codex's tool
+// names.
 function summarize(value) {
   if (value === undefined || value === null) return '';
   if (typeof value === 'string') return value;
@@ -124,40 +85,21 @@ function summarize(value) {
 export function mapPayload(payload) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
 
-  // `session_id` is one of the few fields Codex's own hooks documentation
-  // names explicitly as a common field on every hook payload, alongside
-  // `cwd` and `hook_event_name` -- these three are DOCUMENTED, not guessed.
+  // On every payload, a subagent's included, where it is the parent's.
   const sessionId = str(payload.session_id)?.trim() || undefined;
 
   switch (payload.hook_event_name) {
     case 'SessionStart':
-      // `harness` is hardcoded, not read from the payload -- nothing
-      // documented for SessionStart names the harness itself (that is this
-      // adapter's own job to know), matching the Claude Code adapter's own
-      // reasoning. `branch` is part of session_start's field set
-      // (src/observe.ts) but nothing documented for Codex's SessionStart
-      // says it carries git branch info, so it is left out rather than
-      // guessed, same as the Claude Code adapter.
+      // `harness` is hardcoded: nothing in the payload names it. Codex also
+      // fires this after each compaction, with source "compact", so a long
+      // session records more than one session_start, as in Claude Code.
       return { kind: 'session_start', sessionId, fields: { harness: 'codex', cwd: str(payload.cwd) } };
 
     case 'SessionEnd':
-      // `reason` is assumed by analogy to Claude Code's own SessionEnd
-      // payload (`reason: "other"` observed there) -- Codex's own docs
-      // confirm SessionEnd exists and runs synchronously (advisory, ignores
-      // async:true) but were not seen to spell out its field names beyond
-      // the common ones. If the real field is named differently, `str()`
-      // returns undefined and this field is simply absent, per rule 1's
-      // fail-soft design above.
       return { kind: 'session_end', sessionId, fields: { reason: str(payload.reason) } };
 
     case 'Stop':
-      // `turn` from `last_assistant_message`, the same assumed field name
-      // Claude Code's own Stop payload actually carries. Codex's docs
-      // describe Stop as "turn completion" and separately warn that a Stop
-      // hook's own `decision: "block"` output can force the agent to keep
-      // going instead of stopping -- this script never emits any stdout
-      // (see journal-hook.sh), so it cannot trigger that path regardless of
-      // whether the field name below is right.
+      // A turn another Stop hook sent back records one turn_end for each stop.
       return {
         kind: 'turn_end',
         sessionId,
@@ -165,11 +107,8 @@ export function mapPayload(payload) {
       };
 
     case 'PreToolUse':
-      // `tool_input` and `tool_use_id` are the two fields Codex's own docs
-      // explicitly name for PreToolUse ("Receives tool_input and
-      // tool_use_id"). `tool_name` (used for the matcher) is assumed
-      // present by the same naming convention, not separately confirmed in
-      // prose.
+      // A shell command is `Bash` with `tool_input.command`. `agent_id` is on
+      // the payload only when a subagent made the call.
       return {
         kind: 'tool_call',
         sessionId,
@@ -180,6 +119,7 @@ export function mapPayload(payload) {
         // `data.callId`, which `show` now renders -- that is how a reader
         // picks the right one out of several Bash calls.
         subject: str(payload.tool_name),
+        agentId: str(payload.agent_id),
         fields: {
           tool: str(payload.tool_name),
           input: truncate(summarize(payload.tool_input), MAX_FIELD_CHARS),
@@ -188,12 +128,8 @@ export function mapPayload(payload) {
       };
 
     case 'PostToolUse':
-      // `tool_response` is the field Codex's own docs explicitly name for
-      // PostToolUse ("Receives tool_response after execution"). As with the
-      // Claude Code adapter, this is a generic truncated JSON rendering,
-      // not a per-tool extraction -- doubly justified here, since Codex's
-      // actual tool_response shapes were never captured at all, let alone
-      // for any specific tool.
+      // Fires for a failed command too, with its error text and no exit code,
+      // and not at all for one still running when the turn ends.
       return {
         kind: 'tool_result',
         sessionId,
@@ -201,6 +137,7 @@ export function mapPayload(payload) {
         // `trace <tool>` lists the call and its result together, and
         // `data.callId` is what pairs a specific two.
         subject: str(payload.tool_name),
+        agentId: str(payload.agent_id),
         fields: {
           tool: str(payload.tool_name),
           callId: str(payload.tool_use_id),
@@ -209,12 +146,6 @@ export function mapPayload(payload) {
       };
 
     case 'SubagentStart':
-      // agent_id / agent_type: NOT confirmed as Codex's actual field names
-      // anywhere fetched for this adapter -- Codex's docs list SubagentStart
-      // as a real event name but did not spell out its payload down to
-      // field level. Carried over from Claude Code's own naming as the best
-      // available guess, on the same fail-soft basis as SessionEnd's
-      // `reason` above: wrong name means absent field, not a crash.
       return {
         kind: 'subagent_start',
         sessionId,
@@ -226,13 +157,8 @@ export function mapPayload(payload) {
       };
 
     case 'SubagentStop':
-      // `status` is the fixed literal "stopped", not a guess at
-      // success/failure, same reasoning as the Claude Code adapter: nothing
-      // documented for Codex's SubagentStop distinguishes the two, so this
-      // does not invent a distinction it cannot support. Codex's own docs
-      // additionally warn SubagentStop's `decision: "block"` output can
-      // force continuation, same mechanism as Stop above -- moot here for
-      // the same reason (no stdout is ever written).
+      // `status` is the fixed literal "stopped": the payload carries the
+      // child's last message and nothing that says success or failure.
       return {
         kind: 'subagent_stop',
         sessionId,
@@ -242,56 +168,20 @@ export function mapPayload(payload) {
       };
 
     case 'PostCompact':
-      // PreCompact is deliberately NOT mapped, mirroring the Claude Code
-      // adapter's own reasoning -- but note the difference in how firmly
-      // that reasoning is grounded. For Claude Code, NOTES.md OBSERVED a
-      // real case of PreCompact firing with no PostCompact following (not
-      // enough to compact). For Codex, nothing here confirms whether the
-      // same case exists at all -- this is an ASSUMED parallel, carried
-      // over because the spec has one `compact` kind, not a start/end pair,
-      // and mapping PreCompact here risks recording a compaction that may
-      // never have completed, which is the worse of the two ways to be
-      // wrong.
+      // PreCompact is not mapped: there is one `compact` kind, and recording
+      // it before the compaction has happened risks one that never completed.
       return { kind: 'compact', sessionId, fields: { reason: str(payload.trigger) } };
 
     default:
-      // Deliberately unmapped, each for a distinct reason (see
-      // ../README.md for the full accounting):
-      //  - UserPromptSubmit: documented as a real Codex event, but -- same
-      //    finding as Claude Code's own UserPromptSubmit -- it matches none
-      //    of the fourteen observation kinds. It fires at the start of a
-      //    turn; turn_end is defined as the end of one. No kind was
-      //    invented for it, on either adapter, which is itself worth
-      //    noting as a genuine cross-harness parallel rather than a
-      //    coincidence of two people making the same call independently.
-      //  - PreCompact: see the PostCompact case above.
-      //  - PermissionRequest: DIFFERENT reason than Claude Code's, and a
-      //    more serious one than "no confirmed source" -- Codex's docs
-      //    confirm this event exists and describe its hook output as
-      //    actively choosing allow/deny for the underlying request. Wiring
-      //    it here, unverified, risks the exact thing rule 1 forbids: an
-      //    observer accidentally becoming the thing that denies the call.
-      //    Left unwired as a safety decision, not an evidentiary gap.
-      //  - Interrupt: a Codex-only event with no Claude Code analogue
-      //    (fires on user interruption, capped to a 1-3s timeout by
-      //    Codex's own docs, cannot itself prevent the interruption). None
-      //    of the fourteen kinds fit a mid-turn cutoff either, and this
-      //    script does not invent one.
-      //  - heartbeat: never derived from any hook, on any event name, on
-      //    either adapter -- Codex's documented event list, like Claude
-      //    Code's, contains nothing that fires on a timer or on idle. See
-      //    ../NOTES.md's "structurally unavailable" section, which this
-      //    adapter treats as applying here too: every Codex event listed in
-      //    its own docs fires because the agent acted or a phase changed,
-      //    never because time passed and nothing happened.
-      //  - a documented Codex tool-failure event: Codex's own hooks
-      //    documentation, unlike Claude Code's in-binary strings, does not
-      //    name a distinct tool-failure event at all -- PostToolUse appears
-      //    to be the only tool-completion hook, with failure presumably
-      //    folded into whatever tool_response carries for a failed call.
-      //    Nothing to wire separately; PostToolUse's generic summarize()
-      //    already forwards whatever shape that turns out to be.
-      //  - anything else (a future or renamed event, "Unknown", etc.).
+      // Deliberately unmapped (README.md has the full accounting):
+      //  - UserPromptSubmit: fires at the start of a turn, and no kind means that.
+      //  - PreCompact: see PostCompact above.
+      //  - PermissionRequest: its hook output chooses allow or deny, so an
+      //    observer there could become the thing that denies the call.
+      //  - Interrupt: a cutoff mid-turn, which no kind fits.
+      //  - heartbeat: nothing Codex sends fires on a timer or on idle.
+      //  - a tool-failure event: Codex has none; see PostToolUse above.
+      //  - anything else, a future or renamed event included.
       return null;
   }
 }

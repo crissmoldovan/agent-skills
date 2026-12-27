@@ -6,7 +6,7 @@ compatibility: "Any harness that can run a shell command, plus Node.js 22+ for t
 metadata:
   group: workflow
   lifecycle: release
-  version: "1.0.1"
+  version: "1.0.2"
   author: crissmoldovan
 allowed-tools: Read Write Grep Glob Bash
 ---
@@ -98,8 +98,8 @@ help you make them.
    `trace <tool-name>` and then `show`. The adapters are **not installed with this
    skill** — they live in the repository, at
    <https://github.com/crissmoldovan/agent-skills/tree/main/adapters>. Hooks do not
-   cover everything: no heartbeat, no confirmed permission events, and unattributed
-   tool calls from inside a subagent. See
+   cover everything: no heartbeat, no permission events, and, in Claude Code,
+   unattributed tool calls from inside a subagent. See
    [references/adapters.md](references/adapters.md) for the whole loop and before
    assuming a class of claim is covered that isn't. **Complete when:** you know whether
    this session's harness has an adapter wired, and — if it does — `agent-journal show`
