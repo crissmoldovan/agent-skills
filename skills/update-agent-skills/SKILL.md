@@ -6,7 +6,7 @@ compatibility: "Agent Skills-compatible agents; the generic Skills CLI for manag
 metadata:
   group: workflow
   lifecycle: release
-  version: "1.2.0"
+  version: "1.2.1"
   author: crissmoldovan
 allowed-tools: Read Write Grep Glob Bash Agent Workflow
 ---

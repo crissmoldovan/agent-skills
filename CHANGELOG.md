@@ -5,6 +5,41 @@ Per-version record of what shipped. The public, reader-facing changelog is the
 mirror these entries; `docs/releases.md` carries the release process and the staged prose for
 the next version. Entries before v0.12.0 live only on the Releases page.
 
+## 0.39.1
+
+### The skill-pack check no longer calls a fresh update out of date
+
+**What.** `update-agent-skills` 1.2.1. After an update, the session-start check could say that the skills
+just updated were stale and give the command to update them again. It now looks again when a skill was
+updated after the list it had saved.
+
+**Why.** The check saves the published list for an hour, or for twelve when it had seen a difference. A
+skill updated to a release made in that time differs from the saved list, and the difference was read as
+the skill being old.
+
+**Impact.** One more request, once, after an update. A skill that really is behind is reported as before.
+
+### `decision-journal`'s Codex adapter was run in Codex, and names the subagent
+
+**What.** `decision-journal` 1.0.2, and its Codex adapter. The adapter had been written from
+documentation and was labelled unverified. It has now run in real sessions of Codex 0.180.0: every event
+it maps was recorded, with the right fields. A command that a subagent ran is now recorded under that
+subagent; it was recorded under the main agent. The ready-made settings ask for the longest time Codex
+gives a session-end hook, 3 seconds instead of 1.
+
+**Limits.** Not tried: a manual compaction, an interrupt, a resumed session, and Codex's terminal app.
+[The adapter's guide](https://github.com/crissmoldovan/agent-skills/blob/v0.39.1/adapters/codex/README.md#the-journal-adapter)
+says what was seen and what is not recorded.
+
+**Update.**
+
+```bash
+npx skills update update-agent-skills decision-journal --global --yes
+```
+
+The adapter ships with the repository. If you have it installed, update your checkout. To give the
+session-end hook its 3 seconds, add `"timeout": 3` to that hook in your `hooks.json` and approve it again.
+
 ## 0.39.0
 
 ### Four hooks install for Codex too

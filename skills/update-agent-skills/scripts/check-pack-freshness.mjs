@@ -213,7 +213,7 @@ export function selectPackEntries(lock, source) {
       unverifiable.push(name);
       continue;
     }
-    comparable.push({ name, folder, hash: entry.skillFolderHash, ref: typeof entry.ref === 'string' && entry.ref ? entry.ref : 'HEAD' });
+    comparable.push({ name, folder, hash: entry.skillFolderHash, ref: typeof entry.ref === 'string' && entry.ref ? entry.ref : 'HEAD', updatedAt: Date.parse(entry.updatedAt) });
   }
   comparable.sort((left, right) => left.name.localeCompare(right.name));
   unverifiable.sort();
@@ -277,6 +277,17 @@ async function writeCache(cachePath, cache) {
   } catch {
     // A cache we cannot write makes the check slower, not wrong.
   }
+}
+
+/**
+ * A skill that differs from the snapshot and was installed after it was taken. The snapshot is then the
+ * older of the two and cannot call the skill stale: an update to a release made since used to be
+ * reported as drift, with the command to update again, until the cache expired. A time in the future
+ * is a clock that cannot be trusted, and is not a reason to ask again at every session.
+ */
+function installedSince(comparable, record, now) {
+  return comparable.some((entry) => record.folderHashes[entry.ref][entry.folder] !== entry.hash
+    && entry.updatedAt > record.observedAt && entry.updatedAt <= now);
 }
 
 function observationIsFresh(record, now) {
@@ -377,10 +388,10 @@ async function checkInstalledCopies(options = {}) {
       result.reason = cached.reason ?? 'the previous check failed';
       return result;
     }
-    if (snapshotCovers(selection.comparable, cached.folderHashes)) {
+    if (snapshotCovers(selection.comparable, cached.folderHashes) && !installedSince(selection.comparable, cached, now)) {
       return settle(result, selection, cached.folderHashes, cached.truncated === true, cached.release ?? null, false);
     }
-    // A skill was installed since the snapshot; guessing is not an option.
+    // A skill was installed or updated since the snapshot; guessing is not an option.
   }
 
   const snapshot = {};
