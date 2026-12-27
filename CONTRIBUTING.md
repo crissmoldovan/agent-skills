@@ -128,8 +128,10 @@ catalog and site tests; the rest is the shape the catalogue's skills already sha
   every skill this catalogue publishes says `release`. The metadata `version` is the skill's own, and
   any change to the skill's files moves it† from the version last released: a patch for wording,
   documentation, metadata or the description, a minor version for new behaviour. A release that
-  carries several changes to one skill moves it once, by the largest step. `agent-lifecycle` and
-  `workspace-governance` keep the frontmatter of their own releases.
+  carries several changes to one skill moves it once, by the largest step. `agent-lifecycle` keeps
+  the frontmatter of its own release. `workspace-governance` has two versions: the top-level
+  `version` is the runtime's, which `workspacectl doctor` checks and only a runtime release moves,
+  and the one in `metadata` is the skill's own; its map also names that runtime release.
 - **Body**, at most 484 lines†: a `#` title, then `## When to Use`, with what not to use it for;
   `## Prerequisites`, or a first step that settles them; `## Procedure`, in numbered steps, with a
   **Complete when:** on each step or each prerequisite; `## Usage Examples`†, holding only prompts

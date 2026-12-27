@@ -72,10 +72,10 @@ test('package README lists every discovered skill with description and detail li
   }
 });
 
-test('v0.37.1 release metadata, catalog, and review ownership cover the complete pack', async () => {
-  assert.equal(rootPackage.version, '0.37.1');
-  assert.equal(rootLock.version, '0.37.1');
-  assert.equal(rootLock.packages[''].version, '0.37.1');
+test('v0.37.2 release metadata, catalog, and review ownership cover the complete pack', async () => {
+  assert.equal(rootPackage.version, '0.37.2');
+  assert.equal(rootLock.version, '0.37.2');
+  assert.equal(rootLock.packages[''].version, '0.37.2');
 
   const entries = await (await import('node:fs/promises')).readdir(new URL('skills/', root), { withFileTypes: true });
   const skillNames = entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
@@ -328,10 +328,9 @@ test('frontmatter stays compatible with Agent Skills and skills.sh discovery', (
 
 // `lifecycle` in a skill's metadata is the skill's own maturity, not the stage of the work it serves
 // (CONTRIBUTING, "What every skill carries"), and every skill this catalogue publishes is released.
-// agent-lifecycle and workspace-governance keep the frontmatter of their own releases, which has no
-// lifecycle field.
+// agent-lifecycle keeps the frontmatter of its own release, which has no lifecycle field.
 test("every skill's metadata lifecycle is its maturity, and every published skill's is release", async () => {
-  const ownReleaseForm = new Set(['agent-lifecycle', 'workspace-governance']);
+  const ownReleaseForm = new Set(['agent-lifecycle']);
   const wrong = [];
   for (const entry of await readdir(new URL('skills/', root), { withFileTypes: true })) {
     if (!entry.isDirectory() || ownReleaseForm.has(entry.name)) continue;
@@ -343,16 +342,15 @@ test("every skill's metadata lifecycle is its maturity, and every published skil
 
 // `metadata` is a map from string to string (CONTRIBUTING, "What every skill carries"). Codex
 // reads it into a struct and skips the whole skill when it is a string, so a string-form skill
-// installs, lists, and is never offered to the model. Two skills keep the frontmatter of their own
-// releases, each held to the form it has today so that a change to it fails here and is looked at:
-// agent-lifecycle's is a map with a nested `hermes` map, which Codex loads, held here word for word;
-// workspace-governance's is a one-line string, which Codex skips. Its version is its runtime's, and
-// any change to a skill moves its version, so the map comes with its own next release.
+// installs, lists, and is never offered to the model. agent-lifecycle keeps the frontmatter of its
+// own release, a map with a nested `hermes` map, which Codex loads, held here word for word so that a
+// change to it fails here and is looked at. workspace-governance's map also names its runtime's
+// release: those three keys, and no others, are added to the catalogue's four.
 test('every skill\'s metadata is a map of strings, the form Codex loads', async () => {
   const ownRelease = {
     'agent-lifecycle': [/^metadata:\n {2}hermes:\n {4}tags: \[agents, observability, lifecycle, orchestration\]\n {4}related_skills: \[\]\n(?! )/m, 'its 0.2.1 map, word for word'],
-    'workspace-governance': [/^metadata: "[^"\n]*"$/m, 'a one-line double-quoted string'],
   };
+  const alsoCarries = { 'workspace-governance': ['release', 'repository', 'runtime-manifest-sha256'] };
   const wrong = [];
   for (const entry of await readdir(new URL('skills/', root), { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
@@ -365,7 +363,7 @@ test('every skill\'s metadata is a map of strings, the form Codex loads', async 
     }
     const metadata = metadataOf(source);
     if (!metadata) wrong.push(`${entry.name}: not a map of strings`);
-    else if (Object.keys(metadata).sort().join() !== 'author,group,lifecycle,version' || metadata.group !== 'workflow'
+    else if (Object.keys(metadata).sort().join() !== ['author', 'group', 'lifecycle', 'version', ...(alsoCarries[entry.name] ?? [])].sort().join() || metadata.group !== 'workflow'
       || !/\S/.test(metadata.author) || !/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(metadata.version)) wrong.push(`${entry.name}: not group, lifecycle, version and author`);
   }
   assert.deepEqual(wrong, [], 'metadata is a string, or not the catalogue\'s map of strings, so Codex skips the skill or the catalogue misreads it');

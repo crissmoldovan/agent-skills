@@ -894,3 +894,39 @@ test('verifier reads a bold lead-in that opens with an id as declaring it', asyn
   const inSentence = adaptableBody(goodRows, '## Pitfalls\n\n- **Evidence skipped:** if S2 was skipped, the evidence was never read.\n');
   assert.equal((await verify(await adaptableFixture(inSentence))).status, 0);
 });
+
+// Codex reads `metadata` into a struct and skips the whole skill when it is a string, however the
+// string is written, so a published skill that carries one installs and is never offered.
+test('verifier rejects a skill whose metadata is a string, and accepts a map', async () => {
+  const root = await fixture();
+  const file = path.join(root, 'skills', 'valid-skill', 'SKILL.md');
+  const withMetadata = (metadata) => writeFile(file, `---\nname: valid-skill\ndescription: Valid fixture\n${metadata}\n---\n`);
+  for (const [why, metadata] of [
+    ['a double-quoted string', 'metadata: "group=workflow; version=1.0.0"'],
+    ['a single-quoted string', "metadata: 'group=workflow'"],
+    ['a plain string', 'metadata: group=workflow'],
+    ['a quoted key', '"metadata": "group=workflow"'],
+    ['a folded string', 'metadata: >\n  group: workflow'],
+    ['a literal string', 'metadata: |-\n  group: workflow'],
+    ['a string on the next line', 'metadata:\n  "group=workflow; version=1.0.0"'],
+    ['a quoted string that looks like a map', 'metadata:\n  "group: workflow"'],
+    ['a list', 'metadata:\n  - group'],
+    ['nothing', 'metadata:'],
+    ['a map and then a string', 'metadata:\n  group: workflow\nmetadata: "group=workflow"'],
+  ]) {
+    await withMetadata(metadata);
+    const result = await verify(root);
+    assert.equal(result.status, 1, why);
+    assert.match(result.stderr, /skills\/valid-skill\/SKILL\.md: metadata must be a map, one key per line/, why);
+  }
+  for (const [why, metadata] of [
+    ['a map', 'metadata:\n  group: workflow\n  version: "1.0.0"'],
+    ['a map after a comment', 'metadata: # the catalogue map\n\n  # its group\n  group: workflow'],
+    ['a nested map', 'metadata:\n  hermes:\n    tags: [a]'],
+    ['no metadata', 'license: MIT'],
+  ]) {
+    await withMetadata(metadata);
+    const result = await verify(root);
+    assert.equal(result.status, 0, `${why}: ${result.stderr}`);
+  }
+});

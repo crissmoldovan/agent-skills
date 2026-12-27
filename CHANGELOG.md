@@ -5,6 +5,37 @@ Per-version record of what shipped. The public, reader-facing changelog is the
 mirror these entries; `docs/releases.md` carries the release process and the staged prose for
 the next version. Entries before v0.12.0 live only on the Releases page.
 
+## 0.37.2
+
+### `workspace-governance` loads in Codex
+
+**What.** `workspace-governance` now carries its `metadata` as a map, one key per line, as every other
+skill has since 0.35.1. The three values it held in one string (the runtime manifest's sha256, the
+repository and the release tag) are unchanged, each under its own key, beside the catalogue's
+`group`, `lifecycle`, `version` and `author`. The `version` in the map is the skill's own, 0.3.1. The
+top-level `version` stays 0.3.0, because it names the `workspacectl` runtime the skill matches and
+`workspacectl doctor --integration` refuses any other.
+
+`scripts/verify-skills.mjs` now fails on any skill whose `metadata` is not a map, a string in any
+form included, and the catalogue test no longer makes an exception for this skill.
+
+**Why.** Codex reads `metadata` into a structure and skips the whole skill when it is a string, so
+this skill installed and was never offered to the model. 0.35.1 fixed the other thirty-nine and left
+this one for its runtime's next release, since one version number served both.
+
+**Impact.** Codex offers the skill. Nothing else changes: the runtime, its release
+`workspace-governance-v0.3.0`, the pinned manifest and the skill's instructions are the same. That tag
+keeps the old header, so a skill installed from it is still skipped by Codex.
+
+**Update.**
+
+```bash
+npx skills update workspace-governance --global --yes
+```
+
+An install pinned to a tag stays on it under update; install it again from `#v0.37.2`. If a running
+Codex session does not show the skill, start a new one.
+
 ## 0.37.1
 
 ### `manage-workspace` 2.0.4: Claude Code's daemon is not an orphan

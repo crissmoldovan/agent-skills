@@ -29,10 +29,12 @@ test("carried bootstrap runs through a symlink rather than silently exiting", as
 test("carried bootstrap is self-contained and anchored to the 0.3 compatibility tuple", async () => {
   assert.deepEqual(await readFile(carried), await readFile(`${root}/scripts/install-runtime.mjs`));
   const text = await readFile(skill, "utf8");
-  assert.match(text, /version: 0\.3\.0/);
+  // The top-level version is the runtime's, which doctor and the release verifier hold it to; the
+  // skill's own version is in metadata, a map, since Codex skips a skill whose metadata is a string.
+  assert.match(text, /^version: 0\.3\.0$/m);
   assert.match(text, /workspace-governance-v0\.3\.0/);
   assert.match(text, /catalog 0\.26\.0/);
-  assert.match(text, /runtime-manifest-sha256=2c875a6f6c192d8e2555f48ed2d6c5e6628fc6938d39fc060f7e405a2e8d47af/);
+  assert.match(text, /^metadata:\n(?: {2}.*\n)* {2}runtime-manifest-sha256: "2c875a6f6c192d8e2555f48ed2d6c5e6628fc6938d39fc060f7e405a2e8d47af"$/m);
   assert.match(text, /--bundle \/absolute\/release-assets/);
   assert.match(text, /never uses sudo/);
 });
