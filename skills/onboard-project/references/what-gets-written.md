@@ -9,6 +9,7 @@ skill exists.
 | The project's skill list | `skills-profile.json` at the repository root (committed placement) | `apply --yes` | Delete it, or `git revert` |
 | The same list, kept out of the repository | `<agents dir>/project-profiles/<encoded repo path>-<hash>.json` (local placement) | `apply --yes` | Delete that file |
 | The routing every session loads | `.claude/rules/skill-routing.md` | `apply --yes` | Delete it, or `git revert` |
+| One line that sends Codex to that file | `AGENTS.md` (committed placement only) | `apply --yes` | `apply --no-agents-line --yes` |
 | A git exclude line for that file | `.git/info/exclude`, or the shared one in a worktree (local placement only) — a row of its own in the change list | `apply --yes` | Remove the line |
 | The user's placement defaults | `<agents dir>/onboard-project.json` | You, by hand | Delete or edit it |
 | The session-start check | A `SessionStart` hook in the user's `settings.json` | `install-check-hook.mjs`, run by the user | `install-check-hook.mjs --remove` |
@@ -34,7 +35,7 @@ skill list, and the marker never does. Only the check reads the marker.
 ```json
 {
   "version": 1,
-  "generatedBy": "onboard-project 1.1.0",
+  "generatedBy": "onboard-project 1.2.0",
   "scannedAt": "2026-09-14T23:50:00Z",
   "placement": "committed",
   "fingerprint": "sha256 over the repository signals that evaluated true",
@@ -65,6 +66,7 @@ skill list, and the marker never does. Only the check reads the marker.
       { "name": "ask-the-owner", "entry": "SKILL.md", "ref": "v1.4.0", "tree": "the git tree of skills/request-answers at v1.4.0" }
     ]
   },
+  "agentsLine": true,
   "declined": {
     "github-webhooks": { "at": "2026-09-14", "fingerprint": "sha256 over that skill's own true signals" }
   }
@@ -152,6 +154,34 @@ It is rendered deterministically from the profile, which is what lets `check` te
 from a stale file. Evidence stays in the profile so that the always-loaded text is one line per
 skill.
 
+## The line in AGENTS.md
+
+```markdown
+Before you start, read `.claude/rules/skill-routing.md` at the root of this repository: it says which skills this project uses, and when. <!-- onboard-project: skill routing -->
+```
+
+Codex does not load `.claude/rules/`. It reads `AGENTS.md`, from the repository's root down to the
+folder the session is in (observed on Codex 0.170.0 and 0.180.0). This line sends it to the routing file.
+
+- **Where it goes.** At the top: under the title when the file opens with one and a blank line,
+  otherwise before everything, after any frontmatter. Codex cuts a long `AGENTS.md` at the end, and
+  other tools keep marked blocks in it, some with a checksum, that nothing may be written into. A line
+  somebody moves stays where they put it; it is found by its mark.
+- **What it changes.** The line and the blank line under it. Taking it out gives the file back byte for
+  byte, and a file that held nothing else is deleted. Such a file is not read as evidence that the
+  repository has a context file.
+- **Where it is not written.** Under a local placement; when `AGENTS.md` is a link, often to `CLAUDE.md`;
+  when its first lines say it is generated; when an `AGENTS.override.md` sits beside it, which Codex
+  reads instead; and when it is not UTF-8 text. The plan says which, with the line to add by hand.
+- **In the profile.** `agentsLine` is `true` once the line is written and `false` after a no, which every
+  later apply respects until `--agents-line`. A profile from before 1.2.0 has neither, and the next
+  refresh offers the line.
+- **For a repository kept local,** one line of your own in the `AGENTS.md` of your Codex folder
+  (`~/.codex`) does the same for all of them: "If the repository has `.claude/rules/skill-routing.md`,
+  read it before you start."
+- **A Codex set to read `CLAUDE.md`** when there is no `AGENTS.md` (`project_doc_fallback_filenames`) reads
+  a new `AGENTS.md` instead of it. The row says so when it would create one beside a `CLAUDE.md`.
+
 ## The check hook
 
 One entry per new-process matcher (`startup` and `resume`), each running:
@@ -165,10 +195,10 @@ It is recognised by that command rather than by its `describe` key, because Clau
 describe stops recognising it, and orphaned hooks accumulate. A hook that merely *mentions* the
 script is never taken: removing somebody else's hook is the one mistake here with no undo.
 
-It prints **zero bytes** unless one of four things is true — a required skill is neither
+It prints **zero bytes** unless one of five things is true — a required skill is neither
 installed nor adapted here, the repository's evidence has moved, an adapted copy was added, removed
-or re-pinned since the profile was written, or the routing file no longer matches its profile — and
-then exactly one line, wrapped in the `SessionStart` `additionalContext` envelope. It reads no
+or re-pinned since the profile was written, the routing file no longer matches its profile, or the
+line it wrote in `AGENTS.md` is gone — and then exactly one line, wrapped in the `SessionStart` `additionalContext` envelope. It reads no
 session history, only the repository's own files and each adapted copy's small lock, never blocks,
 and fails open: any error at all produces no output rather than a failed session start. A copy
 composed, removed or re-pinned without a refresh is reported until the refresh runs, so refresh in

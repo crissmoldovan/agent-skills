@@ -14,9 +14,10 @@
  *           at all unless something is missing or has changed. This is the command the
  *           SessionStart hook runs, so silence is its normal output and failure is silent too.
  *
- * WHAT IT NEVER TOUCHES: CLAUDE.md, AGENTS.md, and any context file another tool generates. The
- * routing lives in its own generated rules file, which is why nothing it writes can be clobbered
- * by a regeneration somebody else owns. Nor does it touch an adapted copy of a skill: it reads the
+ * WHAT IT NEVER TOUCHES: CLAUDE.md, and any context file another tool generates. The routing lives
+ * in its own generated rules file, which is why nothing it writes can be clobbered by a
+ * regeneration somebody else owns. In AGENTS.md it owns one marked line, which sends Codex to that
+ * file (agents-line.mjs says where the line goes and where it does not). Nor does it touch an adapted copy of a skill: it reads the
  * copy's lock to know which skill the copy stands in for, and `update-agent-skills` owns the rest.
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
@@ -24,6 +25,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { AGENTS_FILE, AGENTS_LINE, readAgentsLine, withoutAgentsLine, writeAgentsLine } from './agents-line.mjs';
 import { evaluateRepoSignals, forgetRepoIndex, loadCatalogue, repoIndex, signalId } from './fit.mjs';
 import { historyCounts } from './history.mjs';
 import {
@@ -49,10 +51,11 @@ import {
 
 const PACK_ROOT = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
 const PACK_SOURCE = 'crissmoldovan/agent-skills';
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 
 const USAGE = `Usage: onboard.mjs plan  [--repo <path>] [--json] [--weak <names>] [--drop <names>] [--decline <names>]
-       onboard.mjs apply [--repo <path>] [--yes] [--weak <names>] [--drop <names>] [--decline <names>]
+                         [--agents-line | --no-agents-line]
+       onboard.mjs apply [--repo <path>] [--yes] and the options of plan
        onboard.mjs check [--repo <path>] [--hook]
 
 plan   print the change list and write nothing. A skill this repository holds an adapted copy of
@@ -60,8 +63,8 @@ plan   print the change list and write nothing. A skill this repository holds an
 apply  write the files the plan named, on --yes, and print the commands to run next. Stops at the
        first write that fails, and then prints no install or hook command at all.
 check  say nothing unless a required skill is neither installed nor adapted here, the
-       repository's evidence moved, an adapted copy was added, removed or re-pinned, or the
-       generated rules file no longer matches its profile. --hook wraps that line in the
+       repository's evidence moved, an adapted copy was added, removed or re-pinned, the generated
+       rules file no longer matches its profile, or the line in AGENTS.md is gone. --hook wraps that line in the
        SessionStart envelope. This command never reads session history.
 
 --weak    a comma-separated list of installed skills the caller matched from their descriptions
@@ -70,7 +73,9 @@ check  say nothing unless a required skill is neither installed nor adapted here
 --drop    remove these skills from the profile. A scan never removes a listed skill on its own:
           one whose evidence has gone is kept, with a row saying so, until it is dropped.
 --decline record a no against each skill's own evidence, so it is not offered again until that
-          evidence changes.`;
+          evidence changes.
+--no-agents-line  leave AGENTS.md without the line that sends Codex to the routing file, take it
+          out if it is there, and remember the no. --agents-line takes that no back.`;
 
 /* ------------------------------------------------------------------ the scan */
 
@@ -267,7 +272,7 @@ function adaptedNote(copies, installedScope) {
  * composing a copy of a declined skill lifts the decline, and a decline of an adapted skill holds
  * until its copies change.
  */
-export function buildPlan(repoRoot, { home = homedir(), pack = PACK_ROOT, weak = [], drop = [], decline = [] } = {}) {
+export function buildPlan(repoRoot, { home = homedir(), pack = PACK_ROOT, weak = [], drop = [], decline = [], agentsLine = null } = {}) {
   const root = resolve(repoRoot);
   const counts = historyCounts(root, { home });
   const { catalogue, matches, fingerprint, repoOnlyTrue, evidence, repoUnknown, unmatchedUnknown } = scan(root, { home, counts, pack });
@@ -440,6 +445,7 @@ export function buildPlan(repoRoot, { home = homedir(), pack = PACK_ROOT, weak =
     rulesRow.where = 'unchanged';
   }
   rows.push(rulesRow);
+  const codexNote = planAgentsLine({ root, placement, profile, rows, wanted: agentsLine ?? existing?.agentsLine ?? true });
   const dirs = gitDirs(root);
   if (placement === 'local' && dirs) {
     rows.push({
@@ -461,7 +467,43 @@ export function buildPlan(repoRoot, { home = homedir(), pack = PACK_ROOT, weak =
     });
   }
 
-  return { repo: root, placement, why, rows, profile, fingerprint, adaptedNotes, counts: counts.known ? (counts.truncated ? 'partial' : 'read') : 'unknown' };
+  return { repo: root, placement, why, rows, profile, fingerprint, adaptedNotes, codexNote, counts: counts.known ? (counts.truncated ? 'partial' : 'read') : 'unknown' };
+}
+
+/**
+ * The AGENTS.md row, and what the profile remembers of it: true once the line is this profile's to
+ * keep, false after a no, and nothing where the line cannot go. Returns the sentence the plan says
+ * when Codex is left without the routing, or null.
+ *
+ * Only a committed placement writes it. AGENTS.md is shared by everyone who clones the repository,
+ * and a local placement exists so that nothing they share changes.
+ */
+function planAgentsLine({ root, placement, profile, rows, wanted }) {
+  const byHand = `to have it there too, add this line yourself where your Codex reads it: ${AGENTS_LINE.replace(/ <!--.*-->$/, '')}`;
+  if (placement !== 'committed') return `the routing does not load in Codex, because the placement is local and AGENTS.md is shared; ${byHand}`;
+  const now = readAgentsLine(root);
+  if (now.state === 'blocked') {
+    if (wanted) return `the routing does not load in Codex: ${now.reason}. The line: ${AGENTS_LINE.replace(/ <!--.*-->$/, '')}`;
+    profile.agentsLine = false;
+    return null;
+  }
+  profile.agentsLine = wanted;
+  const row = { kind: '~', path: AGENTS_FILE, absolute: join(root, AGENTS_FILE), undo: 'apply --no-agents-line --yes, which takes out that line only' };
+  if (!wanted) {
+    if (now.state === 'absent') return null;
+    rows.push({ ...row, where: 'takes out the line that sends Codex to the routing file', diff: { removed: [AGENTS_LINE], added: [] }, undo: 'apply --agents-line --yes' });
+    return null;
+  }
+  if (now.state === 'present') rows.push({ ...row, where: 'unchanged' });
+  else {
+    const hidesClaude = now.text === null && existsSync(join(root, 'CLAUDE.md')) ? '; a Codex set up to read CLAUDE.md when there is no AGENTS.md reads this one instead' : '';
+    rows.push({
+      ...row,
+      where: `${now.text === null ? 'a new file' : 'one line'}, so that Codex reads the routing file, which it does not load by itself${hidesClaude}`,
+      diff: { removed: now.state === 'stale' ? now.text.split(/\r?\n/).filter((line) => !withoutAgentsLine(now.text).includes(line)) : [], added: [AGENTS_LINE] },
+    });
+  }
+  return null;
 }
 
 function renderPlan(plan) {
@@ -469,6 +511,7 @@ function renderPlan(plan) {
   if (plan.counts === 'unknown') lines.push('session history: none on this machine, so history signals are unknown rather than unmet');
   if (plan.counts === 'partial') lines.push('session history: read only in part, so a history signal short of its threshold is unknown rather than unmet');
   for (const note of plan.adaptedNotes ?? []) lines.push(`adapted copy: ${note}`);
+  if (plan.codexNote) lines.push(`Codex: ${plan.codexNote}`);
   lines.push('');
   for (const row of plan.rows) {
     if (row.kind === '+') {
@@ -528,6 +571,8 @@ function applyPlan(plan, { home = homedir() } = {}) {
     { label: plan.placement === 'committed' ? 'skills-profile.json' : 'the profile under your agents directory', run: () => writeProfile(plan.repo, plan.profile, { home }) },
     { label: RULES_RELATIVE.split('\\').join('/'), run: () => writeTextAtomically(rulesPath(plan.repo), renderRules(plan.profile)) },
   ];
+  const agentsRow = plan.rows.find((row) => row.path === AGENTS_FILE && row.diff);
+  if (agentsRow) steps.push({ label: AGENTS_FILE, run: () => writeAgentsLine(plan.repo, plan.profile.agentsLine) });
   if (plan.placement === 'local' && gitDirs(plan.repo)) steps.push({ label: '.git/info/exclude', run: () => excludeRules(plan.repo) });
   const written = [];
   const failed = [];
@@ -597,6 +642,12 @@ export function checkRepository(repoRoot, { home = homedir(), pack = PACK_ROOT }
 
   if (rulesDrifted(root, profile)) problems.push(`${RULES_RELATIVE.split('\\').join('/')} no longer matches the profile`);
 
+  // Only a line this profile wrote is missed: a profile from before 1.2.0 knows of none, and a file
+  // the line can no longer go in is the plan's to explain, not something to say at every session.
+  if (profile.agentsLine === true && ['absent', 'stale'].includes(readAgentsLine(root).state)) {
+    problems.push(`${AGENTS_FILE} no longer has the line that sends Codex to the routing`);
+  }
+
   if (problems.length === 0) return null;
   return `onboard-project: ${problems.join('; ')} — run the onboard-project skill (refresh) to review.`;
 }
@@ -634,7 +685,7 @@ async function readPayload(stream) {
 const list = (value) => String(value ?? '').split(',').map((name) => name.trim()).filter(Boolean);
 
 function parse(argv) {
-  const options = { command: argv[0], repo: null, json: false, yes: false, hook: false, weak: [], drop: [], decline: [] };
+  const options = { command: argv[0], repo: null, json: false, yes: false, hook: false, weak: [], drop: [], decline: [], agentsLine: null };
   for (let index = 1; index < argv.length; index += 1) {
     const argument = argv[index];
     const value = () => {
@@ -650,6 +701,11 @@ function parse(argv) {
     else if (argument === '--weak') options.weak = list(value());
     else if (argument === '--drop') options.drop = list(value());
     else if (argument === '--decline') options.decline = list(value());
+    else if (argument === '--agents-line' || argument === '--no-agents-line') {
+      const wanted = argument === '--agents-line';
+      if (options.agentsLine === !wanted) throw new Error('--agents-line and --no-agents-line say opposite things');
+      options.agentsLine = wanted;
+    }
     else if (argument === '--pack') options.pack = value();
     else throw new Error(`unknown option: ${argument}`);
   }
@@ -690,7 +746,7 @@ export async function main(argv, { stdout = process.stdout, stderr = process.std
       stderr.write(`no such directory: ${options.repo}\n`);
       return 1;
     }
-    const plan = buildPlan(options.repo, { home, pack, weak: options.weak, drop: options.drop, decline: options.decline });
+    const plan = buildPlan(options.repo, { home, pack, weak: options.weak, drop: options.drop, decline: options.decline, agentsLine: options.agentsLine });
     const named = new Set(plan.rows.map((row) => row.name).filter(Boolean));
     for (const name of [...options.drop, ...options.decline]) {
       if (!named.has(name)) stderr.write(`ignored: ${name} is neither offered nor listed for this repository\n`);
