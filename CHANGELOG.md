@@ -16,9 +16,6 @@ repository and the release tag) are unchanged, each under its own key, beside th
 top-level `version` stays 0.3.0, because it names the `workspacectl` runtime the skill matches and
 `workspacectl doctor --integration` refuses any other.
 
-`scripts/verify-skills.mjs` now fails on any skill whose `metadata` is not a map, a string in any
-form included, and the catalogue test no longer makes an exception for this skill.
-
 **Why.** Codex reads `metadata` into a structure and skips the whole skill when it is a string, so
 this skill installed and was never offered to the model. 0.35.1 fixed the other thirty-nine and left
 this one for its runtime's next release, since one version number served both.
@@ -35,6 +32,33 @@ npx skills update workspace-governance --global --yes
 
 An install pinned to a tag stays on it under update; install it again from `#v0.37.2`. If a running
 Codex session does not show the skill, start a new one.
+
+### Every published header loads in both Codex and Claude Code, and the check holds it
+
+**What.** `scripts/verify-skills.mjs` now refuses a header that only one of the two programs reads. All
+42 skills were loaded in Codex 0.170.0 and Claude Code 2.1.355: each is offered in both, with its
+description whole. Four skills relied on something only Claude Code has without saying what to do in
+Codex, and now say it, each a patch version:
+
+- `onboard-project` 1.1.3: Codex does not load `.claude/rules/skill-routing.md`. The skill gives the
+  line to ask for in `AGENTS.md`, and the command that stands in for the session-start check.
+- `update-agent-skills` 1.1.2: Codex does not read `.claude/skills/`, so an adapted copy reaches it
+  through a relative link under `.agents/skills/`. The freshness hook is Claude Code's; in Codex the
+  checker is run by hand.
+- `release-notes` 1.1.2 and `report-progress` 1.1.2: their optional gates exist for Claude Code only.
+
+**Why.** The two programs fail differently. Codex skips the whole skill for a `metadata` that is a
+string, a missing `description`, or YAML it cannot parse. Claude Code offers the same skill without
+its description, and neither tells the person using it.
+
+**Impact.** No script, hook or step changes. `CONTRIBUTING.md` asks the same of a new skill: it works in both
+programs, or says which one it is for.
+
+**Update.**
+
+```bash
+npx skills update onboard-project update-agent-skills release-notes report-progress --global --yes
+```
 
 ## 0.37.1
 

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { headerProblems } from '../scripts/skill-header.mjs';
 import { tempDir } from './helpers/temp-dir.mjs';
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -895,38 +896,53 @@ test('verifier reads a bold lead-in that opens with an id as declaring it', asyn
   assert.equal((await verify(await adaptableFixture(inSentence))).status, 0);
 });
 
-// Codex reads `metadata` into a struct and skips the whole skill when it is a string, however the
-// string is written, so a published skill that carries one installs and is never offered.
-test('verifier rejects a skill whose metadata is a string, and accepts a map', async () => {
+// Each refused header here was loaded in Codex 0.170.0 and Claude Code 2.1.355 first
+// (scripts/skill-header.mjs says what each does with it): Codex skips the skill, or Claude Code offers
+// it without its description, or only one of them acts on the key.
+test('verifier rejects a header that only one of Codex and Claude Code reads', async () => {
+  const header = (...lines) => `---\n${lines.join('\n')}\n---\n\n# x\n`;
+  const skill = (...lines) => header('name: valid-skill', 'description: Valid fixture', ...lines);
+  const map = /metadata must be a map, one key per line, never a string/;
+  for (const [why, source, message] of [
+    ['a double-quoted string', skill('metadata: "group=workflow; version=1.0.0"'), map],
+    ['a single-quoted string', skill("metadata: 'group=workflow'"), map],
+    ['a plain string', skill('metadata: group=workflow'), map],
+    ['a folded string', skill('metadata: >', '  group: workflow'), map],
+    ['a string on the next line', skill('metadata:', '  "group=workflow; version=1.0.0"'), map],
+    ['a quoted string that looks like a map', skill('metadata:', '  "group: workflow"'), map],
+    ['a list', skill('metadata:', '  - group'), map],
+    ['no entries', skill('metadata:'), map],
+    ['an entry under a value', skill('metadata:', '  group: workflow', '    more: x'), map],
+    ['a short-description that is a map', skill('metadata:', '  short-description:', '    a: b'), /short-description must be a string/],
+    ['a metadata key given twice', skill('metadata:', '  group: a', '  group: b'), /metadata gives group twice/],
+    ['metadata given twice', skill('metadata:', '  group: a', 'metadata: "group=a"'), /metadata is given twice/],
+    ['a quoted key', skill('"metadata": "group=workflow"'), /not `key: value`/],
+    ['a tab', skill('metadata:', '\tgroup: workflow'), /holds a tab/],
+    ['a quote that never closes', header('name: valid-skill', 'description: "Valid fixture'), /description must be a string/],
+    ['a description that is a list', header('name: valid-skill', 'description:', '  - Valid fixture'), /description must be a string/],
+    ['an empty description', header('name: valid-skill', 'description: ""'), /description must be a string/],
+    ['no description', header('name: valid-skill'), /description is missing/],
+    ['a colon outside quotes', header('name: valid-skill', 'description: Use this: when needed'), /description must be a string/],
+    ['a description cut short by a comment', header('name: valid-skill', 'description: Use it for #1'), /description must be a string/],
+    ['a name that is a number', header('name: 42', 'description: Valid fixture'), /name must be a string/],
+    ['a key only Claude Code acts on', skill('disable-model-invocation: true'), /disable-model-invocation is not a key of the Agent Skills specification/],
+    ['a line before the header', `\n${skill()}`, /must open with ---/],
+    ['a byte order mark', `\ufeff${skill()}`, /must open with ---/],
+    ['no closing line', '---\nname: valid-skill\ndescription: Valid fixture\n# x\n', /must close with ---/],
+  ]) assert.ok(headerProblems(source, 'valid-skill').some((problem) => message.test(problem)), `${why}: ${headerProblems(source, 'valid-skill').join('; ') || 'accepted'}`);
+
+  for (const [why, source] of [
+    ['the catalogue map', skill('license: MIT', 'compatibility: "Needs: git"', 'metadata:', '  group: workflow', '  version: "1.0.0"', 'allowed-tools: Read Bash')],
+    ['a map with comments', skill('metadata: # the map', '', '  # its group', '  group: workflow # one word')],
+    ['a nested map', skill('metadata:', '  hermes:', '    tags: [a, b]', '    related_skills: []', '  group: workflow')],
+    ['a folded description', header('name: valid-skill', 'description: >-', '  Valid: fixture', '  on two lines')],
+    ['no metadata', skill()],
+  ]) assert.deepEqual(headerProblems(source, 'valid-skill'), [], why);
+  assert.match(headerProblems(header('name: synced', 'description: Valid fixture'), 'synced').join(), /reserved by Claude Code/);
+
   const root = await fixture();
-  const file = path.join(root, 'skills', 'valid-skill', 'SKILL.md');
-  const withMetadata = (metadata) => writeFile(file, `---\nname: valid-skill\ndescription: Valid fixture\n${metadata}\n---\n`);
-  for (const [why, metadata] of [
-    ['a double-quoted string', 'metadata: "group=workflow; version=1.0.0"'],
-    ['a single-quoted string', "metadata: 'group=workflow'"],
-    ['a plain string', 'metadata: group=workflow'],
-    ['a quoted key', '"metadata": "group=workflow"'],
-    ['a folded string', 'metadata: >\n  group: workflow'],
-    ['a literal string', 'metadata: |-\n  group: workflow'],
-    ['a string on the next line', 'metadata:\n  "group=workflow; version=1.0.0"'],
-    ['a quoted string that looks like a map', 'metadata:\n  "group: workflow"'],
-    ['a list', 'metadata:\n  - group'],
-    ['nothing', 'metadata:'],
-    ['a map and then a string', 'metadata:\n  group: workflow\nmetadata: "group=workflow"'],
-  ]) {
-    await withMetadata(metadata);
-    const result = await verify(root);
-    assert.equal(result.status, 1, why);
-    assert.match(result.stderr, /skills\/valid-skill\/SKILL\.md: metadata must be a map, one key per line/, why);
-  }
-  for (const [why, metadata] of [
-    ['a map', 'metadata:\n  group: workflow\n  version: "1.0.0"'],
-    ['a map after a comment', 'metadata: # the catalogue map\n\n  # its group\n  group: workflow'],
-    ['a nested map', 'metadata:\n  hermes:\n    tags: [a]'],
-    ['no metadata', 'license: MIT'],
-  ]) {
-    await withMetadata(metadata);
-    const result = await verify(root);
-    assert.equal(result.status, 0, `${why}: ${result.stderr}`);
-  }
+  await writeFile(path.join(root, 'skills', 'valid-skill', 'SKILL.md'), skill('metadata: "group=workflow"'));
+  const result = await verify(root);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /skills\/valid-skill\/SKILL\.md: metadata must be a map/);
 });

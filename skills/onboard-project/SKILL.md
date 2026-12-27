@@ -1,12 +1,12 @@
 ---
 name: onboard-project
-description: "Choose and wire a repository's skills from evidence instead of hoping a description matches: scan the repository and its own session history against every skill's declared fit, show one change list where each row carries the evidence that justified it and the undo that takes it back, and on one yes write a profile plus a generated .claude/rules/skill-routing.md that every session in this repository loads. A quiet session-start check then says one line when a listed skill is neither installed nor adapted here, the repository's evidence or its adapted copies move, or the routing file drifts. Symptoms: which skills should this project use, set this repo up for agents, the right skill never loads when I need it, we installed it and nobody uses it, onboard this project, check the prerequisites for this repo, re-check now that we have a database. It writes its own rules file and never edits CLAUDE.md, AGENTS.md or a generated context file, and it installs nothing itself: it prints the commands and you run them."
+description: "Choose and wire a repository's skills from evidence instead of hoping a description matches: scan the repository and its own session history against every skill's declared fit, show one change list where each row carries the evidence that justified it and the undo that takes it back, and on one yes write a profile plus a generated .claude/rules/skill-routing.md that every Claude Code session here loads. A quiet session-start check then says one line when a listed skill is neither installed nor adapted here, the repository's evidence or its adapted copies move, or the routing file drifts. Symptoms: which skills should this project use, set this repo up for agents, the right skill never loads when I need it, we installed it and nobody uses it, onboard this project, check the prerequisites for this repo, re-check now that we have a database. It writes its own rules file and never edits CLAUDE.md, AGENTS.md or a generated context file, and it installs nothing itself: it prints the commands and you run them."
 license: MIT
-compatibility: "Any repository on a machine with Node 22+ and the Skills CLI available through npx. Git is optional: without it, files stay local. Reads the pack's own fit declarations, the repository's files, and — for onboard and refresh only — this machine's session history for this repository. Writes at most two files plus a git exclude line, and only on an explicit yes. The session-start hook is off until you arm it, and arming it affects every project on this machine."
+compatibility: "Any repository on a machine with Node 22+ and the Skills CLI through npx. Git is optional. The routing file and the session-start hook are Claude Code's; Codex loads neither by itself. Reads the pack's fit declarations, the repository's files and, for onboard and refresh only, this machine's Claude Code history of it. Writes at most two files plus a git exclude line, only on an explicit yes. The hook is off until you arm it, and then runs in every project on this machine."
 metadata:
   group: workflow
   lifecycle: release
-  version: "1.1.2"
+  version: "1.1.3"
   author: crissmoldovan
 allowed-tools: Read Write Edit Grep Glob Bash
 ---
@@ -29,6 +29,12 @@ writes that decision into `.claude/rules/skill-routing.md` — a rules file with
 frontmatter, which loads at the start of every session at the same priority as the project
 CLAUDE.md. Nothing is forced; the right skills are simply in front of the agent before it has to
 go looking.
+
+**In Codex the routing file is not loaded.** Codex reads `AGENTS.md`, not `.claude/rules/`. For a
+repository worked on in both, ask the user to add one line to its `AGENTS.md`: "Before you start,
+read `.claude/rules/skill-routing.md`." This skill does not write it. The session-start check is a
+Claude Code hook too; in Codex, run
+`node <skill-folder>/scripts/onboard.mjs check --repo <repository>` instead.
 
 **One yes, and everything is shown first.** The change list names every skill, every file and
 every hook, each with the evidence behind it and the undo that takes it back. Nothing is written

@@ -1417,3 +1417,19 @@ test('the flat skill list is in the catalog order it claims, and covers the pack
   );
   assert.deepEqual([...flat].sort(), onDisk, 'the flat list and the pack differ');
 });
+
+// Codex loads neither `.claude/rules/` nor `.claude/skills/`, and this pack's Claude Code hooks have no
+// Codex form, so a skill that leans on one of them says what to do in Codex.
+test('a skill that leans on something only Claude Code has says what to do in Codex', async () => {
+  for (const [file, says] of [
+    ['skills/onboard-project/SKILL.md', /^compatibility: ".*Codex loads neither by itself/m],
+    ['skills/onboard-project/SKILL.md', /Codex reads `AGENTS\.md`, not `\.claude\/rules\/`/],
+    ['skills/onboard-project/SKILL.md', /in Codex, run\s+`node <skill-folder>\/scripts\/onboard\.mjs check --repo <repository>`/],
+    ['skills/update-agent-skills/SKILL.md', /There\s+is no hook for Codex: there, run the checker by hand/],
+    ['skills/update-agent-skills/references/adapting.md', /`\.agents\/skills\/<name>` pointing to\s+`\.\.\/\.\.\/\.claude\/skills\/<name>`/],
+    ['skills/release-notes/SKILL.md', /no such gate for Codex/],
+    ['skills/report-progress/SKILL.md', /no such gate for Codex/],
+    ['skills/resume-after-limit/SKILL.md', /^compatibility: ".*Not for Codex/m],
+    ['skills/mine-session-transcripts/SKILL.md', /^compatibility: "Claude Code transcripts/m],
+  ]) assert.match(await read(file), says, file);
+});

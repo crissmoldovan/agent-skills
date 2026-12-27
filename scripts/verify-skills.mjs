@@ -5,6 +5,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
 import { resolve, relative, dirname, sep } from 'node:path';
+import { headerProblems } from './skill-header.mjs';
 
 const root = process.cwd();
 const skillsRoot = resolve(root, 'skills');
@@ -121,21 +122,6 @@ function scalar(frontmatter, key) {
     block.push(line.trim());
   }
   return block.join(inline.startsWith('>') ? ' ' : '\n').trim();
-}
-
-/** `metadata`, where a skill has it, is a map in block form: the key alone on its line, given once,
- *  then indented `key:` lines. Codex reads it into a struct and skips the whole skill when it is a
- *  string, so a skill that carries one installs and is never offered. The values are the catalogue
- *  test's to hold (test/catalog-content.test.mjs), a nested map included. */
-function validateMetadata(source, file) {
-  const lines = source.slice(4, source.indexOf('\n---\n', 4)).split('\n');
-  const keys = lines.flatMap((line, index) => (/^(["']?)metadata\1[ \t]*:/.test(line) ? [index] : []));
-  if (keys.length === 0) return;
-  const first = lines.slice(keys[0] + 1).find((line) => !/^[ \t]*(?:#.*)?$/.test(line)) ?? '';
-  const isMap = keys.length === 1
-    && /^[^:]*:[ \t]*(?:#.*)?$/.test(lines[keys[0]])
-    && /^[ \t]+(?:"[^"]*"|'[^']*'|[A-Za-z][\w.-]*)[ \t]*:(?:[ \t]|$)/.test(first);
-  if (!isMap) fail(`${relative(root, file)}: metadata must be a map, one key per line, never a string: Codex skips a skill whose metadata is a string`);
 }
 
 function bodyLineCount(source) {
@@ -454,7 +440,7 @@ for (const file of skillFiles) {
       const length = [...(frontmatter[key] ?? '')].length;
       if (length > limit) fail(`${relative(root, file)}: ${key} is ${length} characters; the portable spec allows ${limit}`);
     }
-    validateMetadata(source, file);
+    for (const problem of headerProblems(source, name)) fail(`${relative(root, file)}: ${problem}`);
   }
   const bodyLines = bodyLineCount(source);
   if (bodyLines > MAX_BODY_LINES) {

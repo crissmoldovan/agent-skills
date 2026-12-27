@@ -6,7 +6,7 @@ compatibility: "Agent Skills-compatible agents; the generic Skills CLI for manag
 metadata:
   group: workflow
   lifecycle: release
-  version: "1.1.1"
+  version: "1.1.2"
   author: crissmoldovan
 allowed-tools: Read Write Grep Glob Bash Agent Workflow
 ---
@@ -210,8 +210,9 @@ end of a cache window.
 
 ### Being told, and being updated
 
-`scripts/install-freshness-hook.mjs` writes a `SessionStart` hook that runs the
-checker. The user runs this. No skill may install it on their behalf.
+`scripts/install-freshness-hook.mjs` writes a Claude Code `SessionStart` hook that
+runs the checker. The user runs this. No skill may install it on their behalf. There
+is no hook for Codex: there, run the checker by hand, as above.
 
 ```bash
 node scripts/install-freshness-hook.mjs --mode notify --source <owner>/<repo>

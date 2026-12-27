@@ -122,22 +122,29 @@ catalog and site tests; the rest is the shape the catalogue's skills already sha
   one-line string (Codex skips a skill whose `metadata` is a string, and the Agent Skills
   specification defines it as a map), holding `group: workflow`, `lifecycle: release`,
   `version: "<x.y.z>"` (quoted, so YAML reads it as text) and `author: <handle>`, one per line, and
-  `allowed-tools`. The description is at most 1024 characters† and is what a runtime matches: what
-  the skill does, then `Symptoms:` or `Use when` with the words a person would type, then which
-  sibling skill owns the job next to it. `lifecycle`† is the skill's own maturity, not the stage of the work it serves, and
-  every skill this catalogue publishes says `release`. The metadata `version` is the skill's own, and
-  any change to the skill's files moves it† from the version last released: a patch for wording,
-  documentation, metadata or the description, a minor version for new behaviour. A release that
-  carries several changes to one skill moves it once, by the largest step. `agent-lifecycle` keeps
-  the frontmatter of its own release. `workspace-governance` has two versions: the top-level
-  `version` is the runtime's, which `workspacectl doctor` checks and only a runtime release moves,
-  and the one in `metadata` is the skill's own; its map also names that runtime release.
+  `allowed-tools`. No other key†: Codex and Claude Code each ignore keys the other acts on. The
+  whole header stays in the form both programs read†, which `scripts/skill-header.mjs` describes
+  with what each was seen to do with a faulty one. The description is at most 1024 characters† and
+  is what a runtime matches: what the skill does, then `Symptoms:` or `Use when` with the words a
+  person would type, then which sibling skill owns the job next to it. `lifecycle`† is the skill's
+  own maturity, not the stage of the work it serves, and every skill this catalogue publishes says
+  `release`. The metadata `version` is the skill's own, and any change to the skill's files moves
+  it† from the version last released: a patch for wording, documentation, metadata or the
+  description, a minor version for new behaviour. A release that carries several changes to one
+  skill moves it once, by the largest step. `agent-lifecycle` keeps the frontmatter of its own
+  release. `workspace-governance` has two versions: the top-level `version` is the runtime's,
+  which `workspacectl doctor` checks and only a runtime release moves, and the one in `metadata`
+  is the skill's own; its map also names that runtime release.
 - **Body**, at most 484 lines†: a `#` title, then `## When to Use`, with what not to use it for;
   `## Prerequisites`, or a first step that settles them; `## Procedure`, in numbered steps, with a
   **Complete when:** on each step or each prerequisite; `## Usage Examples`†, holding only prompts
   in `text` fences and commands in `bash` fences, since a specimen of output goes under
   `## What it looks like`; `## Pitfalls`; and `## Verification`, a checklist. It says which sibling
   skills own the jobs next to it, in a table or under When to Use.
+- **Both programs:** the instructions work in Codex and in Claude Code. Where a step uses something
+  only one of them has (a hook, a folder, a tool or a slash command), it names what to do in the
+  other, or says there is nothing. A skill meant for one program says so in its `compatibility` or
+  its description, as `resume-after-limit` does.
 - **Carried files:** `references/fit.json`†, which `onboard-project` reads, and every other reference
   file linked from `SKILL.md` with a Markdown link, in the text or under `## Deeper reading`, not
   only named as code.

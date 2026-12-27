@@ -6,7 +6,7 @@ compatibility: "Any project that records releases somewhere a reader can find th
 metadata:
   group: workflow
   lifecycle: release
-  version: "1.1.1"
+  version: "1.1.2"
   author: crissmoldovan
 allowed-tools: Read Write Edit Grep Glob Bash
 ---
@@ -30,7 +30,8 @@ carried in this pack's adapter directory (`adapters/claude-code/release-notes-ga
 its own installer beside it. It is off until a user installs it, and gone when they run that
 installer with `--remove`. Everything above and below is unchanged by it: this file executes
 nothing, and nothing in this skill may install the gate or arm it on a user's behalf. If you
-want it, say so to the user and let them run it.
+want it, say so to the user and let them run it. This pack carries no such gate for Codex: there,
+check by hand that a release-note file names the version before you run the release command.
 
 **What it does.** It reads Bash commands and acts on four shapes: `npm|pnpm|yarn publish` and
 `changeset publish`, `gh|glab release create <tag>`, a release-looking `git tag`, and a `git
