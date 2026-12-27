@@ -1,4 +1,39 @@
-# Codex adapter — UNVERIFIED
+# Codex
+
+Two different things live under this heading, with different standing: four hooks that were run in real
+Codex sessions, and a journal adapter that never was.
+
+## Four hooks that install for Codex
+
+Verified on Codex 0.180.0, 2026-12-27; the captures are in [`../NOTES.md`](../NOTES.md), addendum of that
+date. Each is the script Claude Code runs, installed into `hooks.json` under `CODEX_HOME` or `~/.codex`.
+Each is off until a person runs its installer, and removed by the same installer with `--remove`.
+
+```bash
+node adapters/claude-code/install-release-notes-gate.mjs --agent codex --mode block
+node adapters/claude-code/install-report-progress-gate.mjs --agent codex --mode block
+# from the installed update-agent-skills folder
+node scripts/install-freshness-hook.mjs --agent codex --mode notify
+# from the installed onboard-project folder
+node scripts/install-check-hook.mjs --agent codex
+```
+
+**Then approve them.** Codex runs a hook only after a person has: start `codex` in a terminal and it says
+"Hooks need review", or type `/hooks` and press `t`. It keeps the approval by position and content, so a
+changed command, or a hook removed in front of another, asks again.
+
+| Hook | In Codex | Not in Codex |
+| --- | --- | --- |
+| Release-notes gate (`PreToolUse`) | Refuses the command, and the model is told why. It looks in the folder the command runs in, which Codex puts in the payload's `cwd` | A release typed into a shell session that is already open: Codex announces the command that opens the session, not what is typed later |
+| Progress-report gate (`SubagentStart`, `Stop`, `UserPromptSubmit`) | Holds a turn that started a subagent and carries no report, once per turn | Work left running in the background, which Codex's `Stop` does not list; `--coverage 1` and `--skills`, which read tools Codex does not have. The installer refuses both |
+| Skill-pack freshness (`SessionStart`) | Tells the session what has drifted | `--mode auto`: Codex cannot be told of an update that ends after the session has started. The installer refuses it |
+| Onboarding check (`SessionStart`) | The same one line | Nothing |
+
+In `observe` mode the two gates hand Codex a warning for the user (`systemMessage`), because Codex drops a
+hook's stderr. `codex exec` was seen not to print that warning. The terminal app prints it by its source
+at that version, which was read and not watched.
+
+# The journal adapter — UNVERIFIED
 
 **This adapter has never run against a real Codex session.** Codex is not
 installed on the machine that built it — checked plainly, not skipped (see

@@ -12,7 +12,7 @@ skill exists.
 | One line that sends Codex to that file | `AGENTS.md` (committed placement only) | `apply --yes` | `apply --no-agents-line --yes` |
 | A git exclude line for that file | `.git/info/exclude`, or the shared one in a worktree (local placement only) — a row of its own in the change list | `apply --yes` | Remove the line |
 | The user's placement defaults | `<agents dir>/onboard-project.json` | You, by hand | Delete or edit it |
-| The session-start check | A `SessionStart` hook in the user's `settings.json` | `install-check-hook.mjs`, run by the user | `install-check-hook.mjs --remove` |
+| The session-start check | A `SessionStart` hook in the user's `settings.json`, or with `--agent codex` in Codex's `hooks.json` | `install-check-hook.mjs`, run by the user | `install-check-hook.mjs --remove`, with the same `--agent` |
 | A one-time "onboarding exists" marker | `<agents dir>/project-profiles/<encoded repo path>-<hash>.json` | `check`, once per repository | Delete that file |
 
 `<agents dir>` is the Skills CLI's own directory under the user's home, where its global lock file
@@ -206,4 +206,4 @@ the change that composes, removes or re-pins it.
 
 It lives in the user's settings, so it applies to **every project on this machine**. That is why
 it is always its own row in the change list, always marked, and never installed by this skill on
-the user's behalf.
+the user's behalf. Codex also asks the user to approve it, in `/hooks`, before it runs.

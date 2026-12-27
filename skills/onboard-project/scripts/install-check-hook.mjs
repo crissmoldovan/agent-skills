@@ -34,8 +34,11 @@ export const MATCHERS = Object.freeze(['startup', 'resume']);
 /** The runtimes this installer will recognise running its own script. */
 const NODEISH = /^(?:node|nodejs|bun)(?:[0-9.]*)?(?:\.exe)?$/i;
 
-const USAGE = `Usage: install-check-hook.mjs [--settings <path>]
-       install-check-hook.mjs --remove [--settings <path>]
+const USAGE = `Usage: install-check-hook.mjs [--agent claude|codex] [--settings <path>]
+       install-check-hook.mjs --remove [--agent claude|codex] [--settings <path>]
+
+--agent whose hooks to write: claude (the default), in ~/.claude/settings.json, or codex, in
+        hooks.json under CODEX_HOME or ~/.codex.
 
 Writes a SessionStart hook (matchers: ${MATCHERS.join(', ')}) that runs onboard-project's check.
 It prints nothing at all unless something is missing or has changed, never blocks, and fails open.
@@ -59,16 +62,21 @@ export function resolveSettingsPath(env = process.env) {
   return path.join(resolveHome(env), '.claude', 'settings.json');
 }
 
+/** Codex reads hooks.json in its own folder, in the shape Claude Code's settings use for hooks. */
+export function resolveCodexHooksPath(env = process.env) {
+  return path.join(env.CODEX_HOME || path.join(resolveHome(env), '.codex'), 'hooks.json');
+}
+
 export function resolveCheckerPath() {
   return path.join(path.dirname(fileURLToPath(import.meta.url)), HOOK_MARKER);
 }
 
-export function buildHookEntry({ checkerPath = resolveCheckerPath(), nodePath = process.execPath } = {}) {
+export function buildHookEntry({ checkerPath = resolveCheckerPath(), nodePath = process.execPath, agent = 'claude' } = {}) {
   return {
     type: 'command',
     command: `${shellQuote(nodePath)} ${shellQuote(checkerPath)} check --hook`,
     timeout: TIMEOUT_SECONDS,
-    describe: `${DESCRIBE_PREFIX}: at the start of a new session, says one line if a skill this project lists is not installed, if the repository's evidence has moved, or if the generated routing file no longer matches its profile — and says nothing otherwise. It never blocks, reads no session history, and is removed by running install-check-hook.mjs --remove.`,
+    describe: `${DESCRIBE_PREFIX}: at the start of a new session, says one line if a skill this project lists is not installed, if the repository's evidence has moved, or if the generated routing file no longer matches its profile — and says nothing otherwise. It never blocks, reads no session history, and is removed by running install-check-hook.mjs --remove${agent === 'codex' ? ' --agent codex' : ''}.`,
   };
 }
 
@@ -177,10 +185,17 @@ function writeSettings(file, settings) {
 }
 
 export async function main(argv, { stdout = process.stdout, stderr = process.stderr, env = process.env } = {}) {
-  const options = { remove: false, settings: null };
+  const options = { agent: 'claude', remove: false, settings: null };
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === '--remove') options.remove = true;
+    else if (argument === '--agent') {
+      options.agent = argv[index += 1];
+      if (!['claude', 'codex'].includes(options.agent)) {
+        stderr.write(`--agent must be claude or codex\n${USAGE}\n`);
+        return 1;
+      }
+    }
     else if (argument === '--settings') options.settings = argv[index += 1];
     else if (argument === '--help' || argument === '-h') {
       stdout.write(`${USAGE}\n`);
@@ -190,7 +205,7 @@ export async function main(argv, { stdout = process.stdout, stderr = process.std
       return 1;
     }
   }
-  const file = options.settings ? path.resolve(options.settings) : resolveSettingsPath(env);
+  const file = options.settings ? path.resolve(options.settings) : options.agent === 'codex' ? resolveCodexHooksPath(env) : resolveSettingsPath(env);
   try {
     const settings = readSettings(file);
     if (options.remove) {
@@ -203,7 +218,7 @@ export async function main(argv, { stdout = process.stdout, stderr = process.std
       }
       return 0;
     }
-    writeSettings(file, installHooks(settings));
+    writeSettings(file, installHooks(settings, { entry: buildHookEntry({ agent: options.agent }) }));
     stdout.write([
       `Armed the onboard-project check in ${file}, on SessionStart (${MATCHERS.join(' and ')}).`,
       '',
@@ -219,8 +234,13 @@ export async function main(argv, { stdout = process.stdout, stderr = process.std
       'THIS HOOK APPLIES TO EVERY PROJECT ON THIS MACHINE. In a repository with no profile it says',
       'once, and then never again, that onboarding exists.',
       '',
-      'Remove it by running this script with --remove.',
+      `Remove it by running this script with --remove${options.agent === 'codex' ? ' --agent codex' : ''}.`,
       '',
+      ...(options.agent === 'codex' ? [
+        'CODEX DOES NOT RUN THIS UNTIL YOU APPROVE IT. Start codex in a terminal: it says "Hooks need',
+        'review". Or type /hooks there and press t.',
+        '',
+      ] : []),
     ].join('\n'));
     return 0;
   } catch (error) {

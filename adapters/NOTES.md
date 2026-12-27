@@ -668,6 +668,47 @@ this environment. Build the Codex adapter against Codex's published hook
 documentation only, and mark it **unverified** — plainly, per the brief — not
 as a footnote.
 
+## Addendum, 2026-12-27 — Codex 0.180.0, captured
+
+Step 4 above found no Codex to run. This addendum supersedes its conclusion for the events below, and only
+for them. Captured with `codex exec` in a throwaway repository whose own `.codex/hooks.json` ran a script
+that appended each payload to a file; the project was trusted, and the hooks allowed, for those processes
+alone. macOS, model runs at high effort.
+
+**Configuration, OBSERVED.** `hooks.json` holds `{"hooks": {<Event>: [{matcher, hooks: [{type, command,
+timeout}]}]}}`, the shape of Claude Code's settings. A key Codex does not know (`describe`) is accepted. A
+`SessionEnd` timeout over 3 s is cut to 3 s, with a warning. A command runs through a shell, in the
+session's folder.
+
+**Payloads, OBSERVED.** Every one carries `session_id`, `transcript_path`, `cwd`, `hook_event_name` and,
+except `SessionEnd`, `permission_mode`; every one inside a turn also `turn_id`, which Claude Code does not send.
+
+| Event | Its own fields | Seen |
+| --- | --- | --- |
+| `SessionStart` | `source` | `startup` |
+| `UserPromptSubmit` | `prompt` | Once per turn, before anything else; not again when `Stop` sends the turn back, and not for a subagent |
+| `PreToolUse` | `tool_name`, `tool_input`, `tool_use_id` | A shell command is `Bash` with `tool_input.command`. Its working folder is the payload's `cwd`, not in `tool_input`. Subagent tools are `collaborationspawn_agent` and `collaborationwait_agent`, their message encrypted |
+| `PostToolUse` | the same and `tool_response` | Absent for a command still running when the turn ended |
+| `SubagentStart` | `agent_id`, `agent_type` | `default`, with the parent's `session_id` and its own `turn_id` |
+| `SubagentStop` | the same, `last_assistant_message`, `agent_transcript_path`, `stop_hook_active` | After the child's answer |
+| `Stop` | `last_assistant_message`, `stop_hook_active` | `true` on the `Stop` after a block. No `background_tasks`, with a `sleep` left running |
+| `SessionEnd` | `reason` | `other` |
+
+**Answers, OBSERVED.** `hookSpecificOutput.additionalContext` from `SessionStart` reached the model.
+`permissionDecision: "deny"` from `PreToolUse` stopped the command, and the model quoted
+`permissionDecisionReason`. `{"decision":"block","reason":…}` from `Stop` sent the turn back with the
+reason. `systemMessage` was accepted; `codex exec` did not print it.
+
+**NOT OBSERVED to fire.** `PreToolUse` for text typed into an open shell session: opening `sh` was
+announced, `echo typed-in` sent to it was not.
+
+**DOCUMENTED, from Codex's source at that tag, not watched.** `*` and an empty matcher match everything,
+and a matcher of letters, digits, `_` and `|` is a list of exact names, otherwise a regular expression. The
+terminal app prints a hook's `systemMessage`. Exit code 2 with text on stderr blocks, as in Claude Code.
+
+The throwaway repository was deleted, and `~/.codex/config.toml` and `~/.codex/hooks.json` were read back
+afterwards: neither names it.
+
 ## Cleanup confirmation
 
 - Throwaway probe project (`$(mktemp -d)/probe`, under `/var/folders/.../T/...`,

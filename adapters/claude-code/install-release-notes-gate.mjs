@@ -87,6 +87,8 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
+import { TRUST_AFTER_INSTALL, TRUST_AFTER_REMOVE, readAgent, resolveCodexHooksPath } from '../codex/target.mjs';
+
 import {
   SHELL_SCRIPT_RUNNER,
   eventKeys,
@@ -156,8 +158,11 @@ const OWN_SHAPE = `the ${GATE_ENV_FLAG}= assignment, bash, and the gate path, si
 
 export { hookLabel };
 
-const USAGE = `Usage: install-release-notes-gate.mjs [--mode observe|block] [--adopt] [--settings <path>]
-       install-release-notes-gate.mjs --remove [--adopt] [--settings <path>]
+const USAGE = `Usage: install-release-notes-gate.mjs [--agent claude|codex] [--mode observe|block] [--adopt] [--settings <path>]
+       install-release-notes-gate.mjs --remove [--agent claude|codex] [--adopt] [--settings <path>]
+
+--agent  whose hooks to write: claude (the default), in ~/.claude/settings.json, or codex, in
+         hooks.json under CODEX_HOME or ~/.codex. Codex runs a hook only after you approve it.
 
 observe  report to stderr what the gate would have refused; never stops a release. (default
          for a new install)
@@ -267,11 +272,11 @@ export function resolveGatePath() {
  * that does not carry it, an archive extracted by a tool that drops it — would otherwise
  * produce a hook that fails to launch on every Bash call.
  */
-export function buildHookEntry({ mode, gatePath, shellPath = 'bash' }) {
+export function buildHookEntry({ mode, gatePath, shellPath = 'bash', agent = 'claude' }) {
   if (!WRITABLE_MODES.includes(mode)) throw new Error(`mode must be one of: ${WRITABLE_MODES.join(', ')}`);
 
   const command = `${GATE_ENV_FLAG}=${mode} ${shellPath} ${shellQuote(gatePath)}`;
-  const removal = 'remove it by running this installer with --remove';
+  const removal = `remove it by running this installer with ${agent === 'codex' ? '--agent codex ' : ''}--remove`;
   const describes = {
     block: `${DESCRIBE_PREFIX} (block): refuses a publish, release-create, release tag or version-bump commit when the version being released is not mentioned in the project's release notes; it checks that a note is present and cannot check what it says, it allows anything it cannot resolve, and ${removal}.`,
     observe: `${DESCRIBE_PREFIX} (observe): writes to stderr what a blocking gate would have refused about a release command and never stops one; it checks that a note is present and cannot check what it says, it allows anything it cannot resolve, and ${removal}.`,
@@ -490,12 +495,15 @@ async function writeSettings(settingsPath, settings) {
 }
 
 function parseArguments(argv) {
-  const options = { mode: null, modeGiven: false, settingsPath: null, remove: false, adopt: false, help: false };
+  const options = { agent: 'claude', mode: null, modeGiven: false, settingsPath: null, remove: false, adopt: false, help: false };
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === '--mode') {
       index += 1;
       options.mode = argv[index] ?? '';
+    } else if (argument === '--agent') {
+      index += 1;
+      options.agent = readAgent(argv[index]);
     } else if (argument === '--settings') {
       index += 1;
       options.settingsPath = argv[index] ?? '';
@@ -530,7 +538,8 @@ export async function main(argv = process.argv.slice(2), context = {}) {
     return 0;
   }
 
-  const settingsPath = options.settingsPath || resolveSettingsPath(env);
+  const codex = options.agent === 'codex';
+  const settingsPath = options.settingsPath || (codex ? resolveCodexHooksPath(env) : resolveSettingsPath(env));
   try {
     const settings = await readSettings(settingsPath);
     if (options.remove) {
@@ -564,6 +573,7 @@ export async function main(argv = process.argv.slice(2), context = {}) {
             : `No release-notes gate was installed in ${settingsPath}. Nothing changed.`);
         }
         stdout.write(`${report.join('\n')}\n`);
+        if (codex && removed > 0) stdout.write(TRUST_AFTER_REMOVE);
         return 0;
       }
       if (report.length > 0) stdout.write(`${report.join('\n')}\n`);
@@ -572,10 +582,10 @@ export async function main(argv = process.argv.slice(2), context = {}) {
         ...unownedLines(unowned),
       ];
       if (unowned.some((hook) => hook.kind === 'adoptable')) {
-        still.push('To remove each hook above that runs this gate in a shape this installer never writes, run this script again with --remove --adopt.');
+        still.push(`To remove each hook above that runs this gate in a shape this installer never writes, run this script again with ${codex ? '--agent codex ' : ''}--remove --adopt.`);
       }
       if (unowned.some((hook) => hook.overridable)) {
-        still.push(`To take over ${OVERRIDE_ADVICE}, run this script again with --remove --adopt — check first that each is the gate.`);
+        still.push(`To take over ${OVERRIDE_ADVICE}, run this script again with ${codex ? '--agent codex ' : ''}--remove --adopt — check first that each is the gate.`);
       }
       still.push(...leftAloneReport(leftAlone));
       stderr.write(`${still.join('\n')}\n`);
@@ -586,7 +596,7 @@ export async function main(argv = process.argv.slice(2), context = {}) {
     // because with no --mode the mode it writes is the one this reads. Updating never changes what the gate enforces.
     const existing = readInstalledMode(settings, { adopt: options.adopt });
     const mode = resolveInstallMode({ named: options.mode, existing });
-    const entry = buildHookEntry({ mode, gatePath: resolveGatePath() });
+    const entry = buildHookEntry({ mode, gatePath: resolveGatePath(), agent: options.agent });
     // Named before installing, because installing edits `settings` in place.
     const unownedBefore = options.adopt ? findUnownedGateHooks(settings) : [];
     const adoptable = unownedBefore.filter((hook) => hook.kind === 'adoptable');
@@ -624,7 +634,22 @@ export async function main(argv = process.argv.slice(2), context = {}) {
       'the design rather than a failed installation.',
       '',
     ].join('\n'));
-    if (mode === 'block') {
+    if (codex) {
+      stdout.write([
+        '',
+        ...(mode === 'block' ? [
+          'Block mode refuses the command, and Codex shows the model why (observed on 0.180.0).',
+        ] : mode === 'observe' ? [
+          'Observe mode never stops a release. It hands Codex what it would have refused as a warning for',
+          'you, which the terminal app shows and codex exec does not print.',
+        ] : ['Off: the hook still runs before every shell command and decides nothing.']),
+        '',
+        'WHAT IT CANNOT SEE IN CODEX: a release typed into a shell session that is already open.',
+        'Codex announces the command that opens a session, not what is typed into it later.',
+        '',
+        '',
+      ].join('\n'));
+    } else if (mode === 'block') {
       stdout.write([
         'Block mode returns a permission denial, so the release command does not run. That',
         'decision shape is documented by the harness and was not observed firing in this',
@@ -648,16 +673,17 @@ export async function main(argv = process.argv.slice(2), context = {}) {
       ].join('\n'));
     }
     stdout.write((mode === 'off' ? [
-      'Remove it entirely: run this script with --remove.',
+      `Remove it entirely: run this script with ${codex ? '--agent codex ' : ''}--remove.`,
       '',
     ] : [
       `Disarm without uninstalling: change ${GATE_ENV_FLAG}=${mode} to`,
       `${GATE_ENV_FLAG}=off in the command this wrote, and change nothing else in it: this`,
       'installer recognises its hook only while the command is exactly what it writes, and a',
-      're-run keeps the gate off. Remove it entirely: run this script with --remove.',
+      `re-run keeps the gate off. Remove it entirely: run this script with ${codex ? '--agent codex ' : ''}--remove.`,
       '',
     ]).join('\n'));
     stdout.write(`\nHook written:\n${JSON.stringify(entry, null, 2)}\n`);
+    if (codex) stdout.write(TRUST_AFTER_INSTALL);
     return 0;
   } catch (error) {
     stderr.write(`${error.message}\n`);

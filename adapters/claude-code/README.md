@@ -249,6 +249,13 @@ independent streams: `mapPayload(payload)` returning `null` for `PreCompact`
 must not — and, per the mutation-check in this task's report, once briefly
 did — short-circuit the function before the floor stream ever runs.
 
+## Two gates that install for Codex too
+
+The progress-report gate and the release-notes gate below are one script each for both programs. Their
+installers take `--agent codex` and then write `hooks.json` under `CODEX_HOME` or `~/.codex` instead of
+Claude Code's settings. What differs there, and what was observed, is in
+[`../codex/README.md`](../codex/README.md#four-hooks-that-install-for-codex).
+
 ## The progress-report gate (separate hook, off by default)
 
 The mechanical half of the `report-progress` skill. A skill is instructions, and

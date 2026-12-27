@@ -51,7 +51,7 @@ import {
 
 const PACK_ROOT = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
 const PACK_SOURCE = 'crissmoldovan/agent-skills';
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 
 const USAGE = `Usage: onboard.mjs plan  [--repo <path>] [--json] [--weak <names>] [--drop <names>] [--decline <names>]
                          [--agents-line | --no-agents-line]

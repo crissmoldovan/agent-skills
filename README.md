@@ -928,7 +928,13 @@ sessions, so installing it is your decision: it leaves the watcher off and in ob
 ask for more. Its limits: it cannot answer a permission prompt, a session that bypasses permissions
 holds its message, and nothing runs while the machine sleeps.
 
-### The `report-progress` gate — Claude Code `Stop`
+**For Codex too.** The `report-progress` and `release-notes` gates below, `onboard-project`'s session-start
+check and `update-agent-skills`' freshness notice install for Codex with `--agent codex` on their own
+installers. Codex runs a hook only after you approve it in its `/hooks`.
+[What each does there, and what it cannot see](adapters/codex/README.md#four-hooks-that-install-for-codex)
+is short and worth reading first.
+
+### The `report-progress` gate — `Stop`
 
 On a turn that delegated work the reader cannot see, or that changed what is running in the
 background, it reads the turn's final message. In `block` mode it holds the turn open for one
