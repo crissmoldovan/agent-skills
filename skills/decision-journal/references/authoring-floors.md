@@ -32,10 +32,8 @@ so Floor 1 has to ride the generic top-level fields instead. That file, and
 "Authoring floors" section, are the primary record for the wire-level mechanics; this
 page covers what a user of the skill needs to know, not the transport.
 
-Only the Claude Code adapter has either floor wired. Codex's floors are deliberately
-left unwired pending a real Codex install to build and verify against — the same
-caution [references/adapters.md](adapters.md) already applies to Codex's mapping work
-generally.
+Only the Claude Code adapter has either floor wired. In Codex, run `agent-journal floor`
+yourself at the same moments: before a compaction, and after an action with consequences.
 
 ## Trying a floor directly, without a hook
 

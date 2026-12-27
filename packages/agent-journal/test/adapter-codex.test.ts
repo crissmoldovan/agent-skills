@@ -7,18 +7,11 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { JournalEvent } from '../src/envelope.ts';
 
-// This suite tests the SAME black-box contract as
-// adapter-claude-code.test.ts, against adapters/codex instead. See
-// adapters/codex/README.md before trusting anything below: Codex is not
-// installed on the machine that wrote either the adapter or this suite
-// (adapters/NOTES.md, Step 4), so every payload here is built from Codex's
-// published hooks documentation, not a captured example. The three rules
-// (never fails the call it observes, never blocks, bypasses nothing) are
-// verified live regardless — those do not depend on Codex's payload shapes
-// being right, only on this script's own control flow, which is testable
-// without Codex installed. The mapping tests below verify what this
-// adapter WOULD do with a payload shaped the way the docs describe; they
-// are not proof Codex actually sends that shape.
+// This suite tests the SAME black-box contract as adapter-claude-code.test.ts,
+// against adapters/codex instead. The adapter was run in real sessions of
+// Codex 0.180.0 on 2026-12-27, and the payloads marked CAPTURED below carry the
+// fields and values it was sent there (adapters/NOTES.md, addendum of that
+// date). The others are shapes the script has to survive, seen or not.
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(TEST_DIR, '..', '..', '..');
@@ -384,6 +377,53 @@ test('a PostToolUse payload becomes a tool_result observation with a JSON summar
   assert.equal(event?.data.summary, JSON.stringify({ stdout: 'a\nb\n', exit_code: 0 }));
 });
 
+// CAPTURED: a failed command arrives as an ordinary PostToolUse, its response a
+// plain string with the error text and no exit code.
+test('a failed command becomes a tool_result carrying its error text', async () => {
+  const dir = await root();
+  const payload = JSON.stringify({
+    session_id: '01a2b607-dda9-7f81-bf0b-bd15374751f7',
+    turn_id: '01a2b607-e001-7000-8000-000000000001',
+    transcript_path: null,
+    cwd: '/private/tmp/probe/repo',
+    hook_event_name: 'PostToolUse',
+    model: 'a-model',
+    permission_mode: 'default',
+    tool_name: 'Bash',
+    tool_input: { command: 'cat does-not-exist.txt' },
+    tool_response: 'cat: does-not-exist.txt: No such file or directory\n',
+    tool_use_id: 'exec-c00ca6e5-d661-445c-bef3-2717d863864c',
+  });
+  const r = runHook(payload, { AGENT_JOURNAL_WORKSPACE: 'ws', AGENT_JOURNAL_ROOT: dir, AGENT_JOURNAL_CMD: REAL_CMD });
+  assert.equal(r.status, 0, r.stderr);
+  const [event] = await readAllEvents(dir, 'ws');
+  assert.equal(event?.kind, 'tool_result');
+  assert.equal(event?.subject, 'Bash');
+  assert.match(String(event?.data.summary), /No such file or directory/);
+});
+
+// CAPTURED: Codex puts agent_id on a tool call only when a subagent made it.
+test('a tool call is recorded under the subagent that made it, and under nobody else otherwise', async () => {
+  const dir = await root();
+  const call = (hook_event_name: string, extra: Record<string, unknown>) => runHook(JSON.stringify({
+    session_id: '01a2b607-dda9-7f81-bf0b-bd15374751f7',
+    hook_event_name,
+    tool_name: 'Bash',
+    tool_input: { command: 'echo from-child' },
+    tool_use_id: 'exec-1',
+    ...extra,
+  }), { AGENT_JOURNAL_WORKSPACE: 'ws', AGENT_JOURNAL_ROOT: dir, AGENT_JOURNAL_CMD: REAL_CMD });
+  const child = { agent_id: '01a2b608-1642-7070-9708-17e6621b4aca', agent_type: 'default' };
+  assert.equal(call('PreToolUse', child).status, 0);
+  assert.equal(call('PostToolUse', { ...child, tool_response: 'from-child\n' }).status, 0);
+  assert.equal(call('PreToolUse', {}).status, 0);
+  const events = await readAllEvents(dir, 'ws');
+  const by = (agent: string) => events.filter((event) => event.agent === agent).map((event) => event.kind).sort();
+  assert.deepEqual(by(child.agent_id), ['tool_call', 'tool_result']);
+  assert.equal(events.length, 3);
+  assert.equal(new Set(events.map((event) => event.session)).size, 1, 'the child is in its parent\'s session');
+});
+
 test('SubagentStart becomes a subagent_start observation attributed to that agent', async () => {
   const dir = await root();
   const payload = JSON.stringify({
@@ -462,8 +502,8 @@ test('PreCompact alone does not record a compact -- only PostCompact confirms it
 
 test('PermissionRequest is documented but left unwired as a safety decision, not an evidentiary gap', async () => {
   // Unlike Claude Code's PermissionRequest (never confirmed to fire at all),
-  // Codex's own docs describe this event's hook output as able to allow or
-  // deny the underlying request. Wiring it unverified would risk becoming
+  // Codex's hook output for this event allows or denies the underlying
+  // request. Wiring it would risk becoming
   // the thing that denies the call it was meant to only observe -- see
   // adapters/codex/README.md. This test asserts the safe outcome: nothing
   // recorded, same as every other unmapped event.
