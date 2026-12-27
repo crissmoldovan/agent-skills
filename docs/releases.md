@@ -86,7 +86,8 @@ every session in it. Each skill declares its own fit in `references/fit.json`, w
 `verify-skills` now requires; the scan evaluates those declarations against the repository's files
 and, for onboard and refresh only, against this machine's session history for it; and one yes
 writes a profile beside the Skills CLI's lock file plus a generated
-`.claude/rules/skill-routing.md`, the file every session already loads. A skill the repository
+`.claude/rules/skill-routing.md`, the file every Claude Code session already loads, with one marked
+line in `AGENTS.md` that sends Codex to it. A skill the repository
 holds an adapted copy of counts as present, and the routing names the copy. It installs nothing
 itself — `update-agent-skills` owns that, and composes the adapted copies too, and the user runs it —
 writes no context file (`derive-codebase-context`) and no documentation (`layer-repository-docs`),

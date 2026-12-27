@@ -108,16 +108,17 @@ test('install then remove leaves the rest of the settings file exactly as it was
 // after the check had learned that an adapted copy stands in for its skill and that a copy added,
 // removed or re-pinned is a fourth reason to speak. What the user is told on arming is what the
 // check does.
-test('arming the hook names the four things the check speaks on, adapted copies included', async () => {
+test('arming the hook names the five things the check speaks on, adapted copies included', async () => {
   const home = await scratch('onboard-hook-arming');
   const file = path.join(home, '.claude', 'settings.json');
   const armed = await run(process.execPath, [installer, '--settings', file], { home });
   assert.equal(armed.status, 0, armed.stderr);
   const said = armed.stdout.replace(/\s+/g, ' ');
-  assert.match(said, /one of four things is true/);
+  assert.match(said, /one of five things is true/);
   assert.match(said, /neither installed nor adapted here/);
   assert.match(said, /an adapted copy of a skill was added, removed or re-pinned/);
-  assert.doesNotMatch(said, /one of three things/);
+  assert.match(said, /the line it wrote in AGENTS\.md is gone/);
+  assert.doesNotMatch(said, /one of (?:three|four) things/);
 });
 
 test('the hook command runs under /bin/sh and under dash, printing nothing in a repository with no profile', async () => {

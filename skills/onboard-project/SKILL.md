@@ -1,12 +1,12 @@
 ---
 name: onboard-project
-description: "Choose and wire a repository's skills from evidence instead of hoping a description matches: scan the repository and its own session history against every skill's declared fit, show one change list where each row carries the evidence that justified it and the undo that takes it back, and on one yes write a profile plus a generated .claude/rules/skill-routing.md that every Claude Code session here loads. A quiet session-start check then says one line when a listed skill is neither installed nor adapted here, the repository's evidence or its adapted copies move, or the routing file drifts. Symptoms: which skills should this project use, set this repo up for agents, the right skill never loads when I need it, we installed it and nobody uses it, onboard this project, check the prerequisites for this repo, re-check now that we have a database. It writes its own rules file and never edits CLAUDE.md, AGENTS.md or a generated context file, and it installs nothing itself: it prints the commands and you run them."
+description: "Choose and wire a repository's skills from evidence instead of hoping a description matches: scan the repository and its own session history against every skill's declared fit, show one change list where each row carries the evidence that justified it and the undo that takes it back, and on one yes write a profile plus a generated .claude/rules/skill-routing.md that every Claude Code session here loads, and a line in AGENTS.md that sends Codex there. A session-start check says one line when a listed skill is neither installed nor adapted here, the repository's evidence or its adapted copies move, or the routing drifts. Symptoms: which skills should this project use, set this repo up for agents, the right skill never loads when I need it, we installed it and nobody uses it, onboard this project, check the prerequisites for this repo, re-check now that we have a database. It never edits CLAUDE.md or a generated context file, and installs nothing: it prints the commands and you run them."
 license: MIT
-compatibility: "Any repository on a machine with Node 22+ and the Skills CLI through npx. Git is optional. The routing file and the session-start hook are Claude Code's; Codex loads neither by itself. Reads the pack's fit declarations, the repository's files and, for onboard and refresh only, this machine's Claude Code history of it. Writes at most two files plus a git exclude line, only on an explicit yes. The hook is off until you arm it, and then runs in every project on this machine."
+compatibility: "Any repository on a machine with Node 22+ and the Skills CLI through npx. Git is optional. Claude Code loads the routing file; a line in AGENTS.md sends Codex to it. The session-start hook is Claude Code's. Reads the pack's fit declarations, the repository's files and, for onboard and refresh only, this machine's Claude Code history of it. Writes at most two files and one line, only on an explicit yes. The hook is off until you arm it, and then runs in every project on this machine."
 metadata:
   group: workflow
   lifecycle: release
-  version: "1.1.3"
+  version: "1.2.0"
   author: crissmoldovan
 allowed-tools: Read Write Edit Grep Glob Bash
 ---
@@ -30,10 +30,13 @@ frontmatter, which loads at the start of every session at the same priority as t
 CLAUDE.md. Nothing is forced; the right skills are simply in front of the agent before it has to
 go looking.
 
-**In Codex the routing file is not loaded.** Codex reads `AGENTS.md`, not `.claude/rules/`. For a
-repository worked on in both, ask the user to add one line to its `AGENTS.md`: "Before you start,
-read `.claude/rules/skill-routing.md`." This skill does not write it. The session-start check is a
-Claude Code hook too; in Codex, run
+**In Codex, one line does the sending.** Codex reads `AGENTS.md`, not `.claude/rules/`, so the change
+list also carries one marked line for the top of `AGENTS.md`, telling the agent to read the routing
+file before it starts. That line is all this skill owns there: `apply --no-agents-line --yes` takes it
+out, gives the file back as it was and remembers the no. It is not written under a local placement,
+since everyone who clones the repository shares `AGENTS.md`, nor into a generated file, a link, or a
+repository where `AGENTS.override.md` hides it; the plan then says why and gives the line to add by
+hand. The session-start check is a Claude Code hook; in Codex, run
 `node <skill-folder>/scripts/onboard.mjs check --repo <repository>` instead.
 
 **One yes, and everything is shown first.** The change list names every skill, every file and
@@ -46,7 +49,7 @@ before that yes, and nothing that is written is hard to remove.
 |---|---|---|
 | Installing and updating skills across scopes and agents | `update-agent-skills` | Prints the install commands and never runs one. **The user runs that skill; no skill may install it on their behalf.** |
 | Composing, checking and re-pinning a project's adapted copy of a pack skill | `update-agent-skills` | Reads each copy's `adapted.lock.json` to count the skill it adapts as present and to route to the copy. Never composes, edits or re-pins one. |
-| The context files agents load — CLAUDE.md, AGENTS.md and their generated kin | `derive-codebase-context` | Touches none of them. Its routing lives in a separate generated rules file, so a regeneration somebody else owns cannot clobber it. |
+| The context files agents load — CLAUDE.md, AGENTS.md and their generated kin | `derive-codebase-context` | Its routing lives in a separate generated rules file, so a regeneration somebody else owns cannot clobber it. In a hand-written AGENTS.md it adds one marked line that sends Codex there; it touches none of the others. |
 | The documentation people read | `layer-repository-docs` | Writes none. The routing file is for agents and says so in its own header. |
 | Declared-catalog placement and inherited policy | `workspace-governance` | Reads the repository where it stands; decides nothing about where repositories belong. |
 | Which model runs which work | `model-routing` | Recommends the skill; makes no routing decision. |
@@ -141,6 +144,9 @@ work should be reported; it recommends the skills that own those jobs and owns n
        undo:    delete it, or git revert
    ~ write .claude/rules/skill-routing.md — a new file
        undo:    delete it, or git revert
+   ~ write AGENTS.md — one line, so that Codex reads the routing file, which it does not load by itself
+       adds:    Before you start, read `.claude/rules/skill-routing.md` at the root of this repository: …
+       undo:    apply --no-agents-line --yes, which takes out that line only
    ~ write .git/info/exclude — one line, /.claude/rules/skill-routing.md, so the routing file stays out of git status
        undo:    remove that line
    ! arm the session-start check — affects all projects on this machine, not only this one
@@ -148,7 +154,8 @@ work should be reported; it recommends the skills that own those jobs and owns n
        undo:    node <skill-folder>/scripts/install-check-hook.mjs --remove
    ```
 
-   The exclude row appears for a local placement in a git repository — including a worktree, where
+   The AGENTS.md row appears for a committed placement and the exclude row for a local one, so no real
+   list has both. The exclude row appears for a local placement in a git repository — including a worktree, where
    the line goes to the repository's shared exclude file. A hook lives in the user's own settings,
    so it is always its own row and always marked. Never fold it into a general yes about "setting
    the project up".
@@ -186,7 +193,7 @@ work should be reported; it recommends the skills that own those jobs and owns n
 
 9. **Arm the check only if the user asks for it.** It is off until then. It says one line when a
    listed skill is neither installed nor adapted here, the evidence moved, an adapted copy was
-   added, removed or re-pinned, or the routing file drifted, and nothing at all otherwise; it reads
+   added, removed or re-pinned, the routing file drifted, or the line in `AGENTS.md` is gone, and nothing at all otherwise; it reads
    no history, never blocks, and fails open.
    **Complete when:** the hook is armed with the user's explicit yes, or it is not armed.
 
@@ -253,7 +260,8 @@ add it to the git exclude, and keep the profile under my agents directory.
 - [ ] Nothing was written without one explicit yes.
 - [ ] Installs and hooks were run in order, stopping at the first failure, with the result naming
       what was applied and what was not.
-- [ ] No CLAUDE.md, AGENTS.md or generated context file was touched.
+- [ ] No CLAUDE.md or generated context file was touched, and AGENTS.md changed by the one marked line
+      or not at all.
 - [ ] A declined skill is either absent from the profile or recorded with its own fingerprint.
 - [ ] A skill this repository has adapted got no install command, and its routing line names the
       adapted copy.

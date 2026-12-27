@@ -72,10 +72,10 @@ test('package README lists every discovered skill with description and detail li
   }
 });
 
-test('v0.37.2 release metadata, catalog, and review ownership cover the complete pack', async () => {
-  assert.equal(rootPackage.version, '0.37.2');
-  assert.equal(rootLock.version, '0.37.2');
-  assert.equal(rootLock.packages[''].version, '0.37.2');
+test('v0.38.0 release metadata, catalog, and review ownership cover the complete pack', async () => {
+  assert.equal(rootPackage.version, '0.38.0');
+  assert.equal(rootLock.version, '0.38.0');
+  assert.equal(rootLock.packages[''].version, '0.38.0');
 
   const entries = await (await import('node:fs/promises')).readdir(new URL('skills/', root), { withFileTypes: true });
   const skillNames = entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
@@ -1117,7 +1117,9 @@ test('onboard-project states its boundaries, its consent rule, and what it never
   // The two rules the design turns on: one yes, and nothing installed on the user's behalf.
   assert.match(onboardProject, /one yes/i);
   assert.match(onboardProject, /no skill may install it on their behalf/i);
-  assert.match(onboardProject, /never edits CLAUDE\.md, AGENTS\.md/i);
+  assert.match(onboardProject, /never edits CLAUDE\.md or a generated context file/i);
+  // The one line it owns in AGENTS.md, and the way to be rid of it.
+  assert.match(onboardProject, /That line is all this skill owns there: `apply --no-agents-line --yes` takes it\s+out/);
   // The hook is always its own row, and always marked.
   assert.match(onboardProject, /affects all projects on this machine/i);
   for (const reference of ['references/fit-signals.md', 'references/what-gets-written.md']) {
@@ -1306,7 +1308,7 @@ test('onboard-project counts an adapted copy as the skill it adapts, and routes 
   assert.match(onboardProjectWrites, /^- `adapted` records every adapted copy in this repository, keyed by the skill it adapts\./m);
   assert.match(onboardProjectWrites, /`adapted` \(the scan did not match it, and\s+this repository holds an adapted copy of it, which is the evidence\)/);
   assert.match(onboardProjectWrites, /→ `ask-the-owner`, this repository's adapted copy of `request-answers`/);
-  assert.match(onboardProjectWrites, /unless one of four things is true/);
+  assert.match(onboardProjectWrites, /unless one of five things is true/);
   assert.match(onboardProjectWrites, /renders exactly as it did before 1\.1\.0/);
 
   assert.match(contributing, /which names a\s+project's adapted copy of a skill rather than the skill it adapts/);
@@ -1422,7 +1424,7 @@ test('the flat skill list is in the catalog order it claims, and covers the pack
 // Codex form, so a skill that leans on one of them says what to do in Codex.
 test('a skill that leans on something only Claude Code has says what to do in Codex', async () => {
   for (const [file, says] of [
-    ['skills/onboard-project/SKILL.md', /^compatibility: ".*Codex loads neither by itself/m],
+    ['skills/onboard-project/SKILL.md', /^compatibility: ".*a line in AGENTS\.md sends Codex to it/m],
     ['skills/onboard-project/SKILL.md', /Codex reads `AGENTS\.md`, not `\.claude\/rules\/`/],
     ['skills/onboard-project/SKILL.md', /in Codex, run\s+`node <skill-folder>\/scripts\/onboard\.mjs check --repo <repository>`/],
     ['skills/update-agent-skills/SKILL.md', /There\s+is no hook for Codex: there, run the checker by hand/],

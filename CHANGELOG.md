@@ -5,6 +5,37 @@ Per-version record of what shipped. The public, reader-facing changelog is the
 mirror these entries; `docs/releases.md` carries the release process and the staged prose for
 the next version. Entries before v0.12.0 live only on the Releases page.
 
+## 0.38.0
+
+### `onboard-project` 1.2.0: the project's skill list reaches Codex
+
+**What.** `onboard-project` writes which skills a project uses, and when, in
+`.claude/rules/skill-routing.md`. Claude Code loads that file by itself; Codex does not. The change
+list now also carries one marked line for the top of the project's `AGENTS.md`, which Codex does read,
+sending it to the routing file. The line is shown with the rest and written only on the yes.
+
+- `apply --no-agents-line --yes` takes the line out, gives the file back byte for byte, and remembers
+  the no; `--agents-line` takes the no back.
+- It is not written under a local placement, or when `AGENTS.md` is a link, is generated, or is hidden
+  by an `AGENTS.override.md`. The plan then says why and gives the line to add by hand.
+- The check says so when a line it wrote is gone.
+
+**Why.** A repository onboarded once routed its sessions in Claude Code and did nothing in Codex.
+
+**Impact.** Until now this skill promised never to edit `AGENTS.md`. It now owns one line there, after a
+yes, and nothing else in the file. `CLAUDE.md` and generated files stay untouched.
+
+**Compatibility.** **Minor. No migration.** A profile from an earlier version works as it did, the check
+says nothing new about it, and the next refresh offers the line.
+
+**Update.** Update the skill, then ask for a refresh in each project you work on in Codex:
+
+```bash
+npx skills update onboard-project --global --yes
+```
+
+An install pinned to a tag stays on it under update; install it again from `#v0.38.0`.
+
 ## 0.37.2
 
 ### `workspace-governance` loads in Codex

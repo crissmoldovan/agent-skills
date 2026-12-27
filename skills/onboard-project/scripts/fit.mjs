@@ -18,6 +18,8 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 
+import { AGENTS_FILE, isOwnAgentsFile } from './agents-line.mjs';
+
 /** The only three kinds. `signals` is evaluated; `general` fits nearly any repository and forms a
  *  small default set; `requestOnly` is never recommended by a scan. */
 export const FIT_KINDS = Object.freeze(['signals', 'general', 'requestOnly']);
@@ -241,6 +243,16 @@ export function signalId(signal) {
 }
 
 /** One signal against one repository. `null` means unknown — history with no counts to read. */
+/**
+ * A plain path is there. An AGENTS.md holding only this skill's own line does not count: it says
+ * nothing about the project, and counting it would make every apply that creates the file change the
+ * evidence it had just recorded, which the check would then report at every session start.
+ */
+function isPresent(repoRoot, pattern) {
+  const name = pattern.replace(/\/$/, '');
+  return existsSync(join(resolve(repoRoot), name)) && !(name === AGENTS_FILE && isOwnAgentsFile(repoRoot));
+}
+
 function evaluateSignal(signal, repoRoot, counts) {
   if (signal?.repo?.exists) {
     const pattern = signal.repo.exists;
@@ -251,7 +263,7 @@ function evaluateSignal(signal, repoRoot, counts) {
     // context file on disk was `claude.md`, the signal asked for `CLAUDE.md`, and the scan
     // recommended the skill whose whole job is a repository that has no context file.
     if (!isGlob(pattern)) {
-      return existsSync(join(resolve(repoRoot), pattern.replace(/\/$/, '')))
+      return isPresent(repoRoot, pattern)
         ? { true: true, evidence: `${pattern} is present` }
         : { true: false };
     }
@@ -267,7 +279,7 @@ function evaluateSignal(signal, repoRoot, counts) {
     // no agent context file. Kept deliberately narrow — a missing path, never a missing glob —
     // because "nothing matched this pattern" is a much weaker claim than "this file is not here".
     const pattern = signal.repo.missing;
-    const present = existsSync(join(resolve(repoRoot), pattern.replace(/\/$/, '')));
+    const present = isPresent(repoRoot, pattern);
     return present ? { true: false } : { true: true, evidence: `${pattern} is not in this repository` };
   }
   for (const format of ['json', 'toml', 'yaml']) {
