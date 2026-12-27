@@ -5,6 +5,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
 import { resolve, relative, dirname, sep } from 'node:path';
+import { headerProblems } from './skill-header.mjs';
 
 const root = process.cwd();
 const skillsRoot = resolve(root, 'skills');
@@ -439,6 +440,7 @@ for (const file of skillFiles) {
       const length = [...(frontmatter[key] ?? '')].length;
       if (length > limit) fail(`${relative(root, file)}: ${key} is ${length} characters; the portable spec allows ${limit}`);
     }
+    for (const problem of headerProblems(source, name)) fail(`${relative(root, file)}: ${problem}`);
   }
   const bodyLines = bodyLineCount(source);
   if (bodyLines > MAX_BODY_LINES) {

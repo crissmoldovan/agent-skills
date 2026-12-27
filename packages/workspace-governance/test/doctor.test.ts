@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { checkNodeVersion, diagnose, renderDoctorText } from "../src/doctor.ts";
 
 test("doctor runtime check enforces the Node 24 major-version floor", () => {
@@ -31,6 +32,16 @@ test("doctor library defaults to standalone and requires integration explicitly"
     assert.equal(result.readinessScope, "standalone");
     assert.equal(result.selected.skill, null);
     assert.equal(result.checks.find(check => check.id === "skill")?.status, "skipped");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+// The skill's own version, in its metadata, moves without a runtime release; the top-level one may not.
+test("doctor accepts the skill this repository ships as matching the runtime", async () => {
+  const root = await mkdtemp(join(tmpdir(), "workspacectl-doctor-shipped-skill-"));
+  try {
+    const skillPath = fileURLToPath(new URL("../../../skills/workspace-governance/SKILL.md", import.meta.url));
+    const result = await diagnose({ configPath: join(root, "missing.json"), skillPath, integration: true, env: { ...process.env, HOME: root } });
+    assert.deepEqual(result.checks.find(check => check.id === "skill"), { id: "skill", status: "pass", path: skillPath, version: "0.3.0" });
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

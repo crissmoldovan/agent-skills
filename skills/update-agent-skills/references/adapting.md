@@ -42,6 +42,12 @@ somewhere else; pass the same values to every command, because the lock records 
 inside the repository where they land, not only as written: `compose --write` refuses either
 folder, or the vendored composer, when a symbolic link on the way takes it outside, and writes
 nothing. Reading is not limited, so the pack is read from a clone anywhere.
+
+**Claude Code and Codex read different folders.** Claude Code reads a project's `.claude/skills/`,
+the default; Codex reads `.agents/skills/` and not the other. For a project worked on in both, keep
+the default and commit a relative link beside it, `.agents/skills/<name>` pointing to
+`../../.claude/skills/<name>`: both programs then load the one generated copy.
+
 `onboard-project` looks for adapted copies only in `.claude/skills/` and `.agents/skills/`, so a
 copy composed anywhere else does not stand in for its skill there.
 

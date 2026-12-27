@@ -6,7 +6,7 @@ compatibility: "Any agent that writes prose to a user; nothing to install, plus 
 metadata:
   group: workflow
   lifecycle: release
-  version: "1.1.1"
+  version: "1.1.2"
   author: crissmoldovan
 allowed-tools: Read Grep Glob Bash
 ---
@@ -54,7 +54,7 @@ it arms is a level the user chooses with `--coverage 1|2`: a new install gets `1
 re-running the installer to update keeps whatever level is already installed, so updating the
 pack never changes that level. The paragraphs above are unchanged by it: this file
 still executes nothing, and nothing in this skill can install the gate or arm it on a user's
-behalf.
+behalf. This pack carries no such gate for Codex, where the checklist at the end is the only check.
 
 - **H6. Nothing in this skill installs or arms the gate.** The user runs its installer, or
   nobody does, and no project that adapts this skill adds a step that does it for them.

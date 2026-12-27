@@ -1506,6 +1506,7 @@ test('the composer reads declarations through fences exactly as the pack\'s veri
     const text = `${DECLARATIONS_HEAD}${region}`;
     const root = await tempDir('adapt-declarations-');
     write(root, 'scripts/verify-skills.mjs', readText(repository, 'scripts/verify-skills.mjs'));
+    write(root, 'scripts/skill-header.mjs', readText(repository, 'scripts/skill-header.mjs'));
     write(root, 'skills/parts/SKILL.md', '---\nname: parts\ndescription: File parts.\n---\n\n# Parts\n');
     write(root, 'skills/parts/references/fit.json', `${JSON.stringify({ version: 1, kind: 'general', useWhen: 'a fixture' })}\n`);
     write(root, 'skills/parts/references/part.md', text);
